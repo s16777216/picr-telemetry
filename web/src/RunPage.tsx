@@ -82,8 +82,7 @@ function RunSummary({ run, spans }: { run: Run; spans: Span[] }) {
           </div>
         ))}
       </dl>
-      <ErrorList kind="failed" title="失敗的 agent run" items={errors.failed} />
-      <ErrorList kind="retried" title="已重試的 agent run（後面還有重試）" items={errors.retried} />
+      <ErrorList title="失敗的 agent run" items={errors} />
     </div>
   );
 }
@@ -91,20 +90,13 @@ function RunSummary({ run, spans }: { run: Run; spans: Span[] }) {
 /** The distinct error messages that the run page lists before the timeline. */
 const MAX_ERRORS_SHOWN = 5;
 
-/** One list of error messages: the failed tries in the error box, the retried
- * tries in a quieter warning box (`mark-retried-agent-runs`). An empty list shows nothing. */
-function ErrorList({
-  kind,
-  title,
-  items,
-}: {
-  kind: 'failed' | 'retried';
-  title: string;
-  items: { message: string; count: number }[];
-}) {
+/** The error messages of the failed tries. A retried try is not listed: the
+ * timeline and its agent run page show it (`mark-retried-agent-runs`). An empty
+ * list shows nothing. */
+function ErrorList({ title, items }: { title: string; items: { message: string; count: number }[] }) {
   if (items.length === 0) return null;
   return (
-    <div className={kind === 'failed' ? 'error-box' : 'error-box retried-box'}>
+    <div className="error-box">
       <p className="error-box-title">
         {title}（{items.reduce((sum, item) => sum + item.count, 0)}）
       </p>

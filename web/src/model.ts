@@ -197,22 +197,20 @@ export function tryOutcomes(
   return result;
 }
 
-/** The error messages of the failed and of the retried agent runs, the same
- * message counted once, most frequent first. */
-export function agentRunErrors(spans: readonly Span[]): Record<TryOutcome, { message: string; count: number }[]> {
+/** The error messages of the failed agent runs, the same message counted once,
+ * most frequent first. A retried try is not in the list: the timeline and its
+ * agent run page show it. */
+export function agentRunErrors(spans: readonly Span[]): { message: string; count: number }[] {
   const outcomes = tryOutcomes(spans);
-  const counts: Record<TryOutcome, Map<string, number>> = { failed: new Map(), retried: new Map() };
+  const counts = new Map<string, number>();
   for (const span of spans) {
-    const outcome = outcomes.get(span.spanId)?.outcome;
-    if (outcome === undefined) continue;
+    if (outcomes.get(span.spanId)?.outcome !== 'failed') continue;
     const message = span.statusMessage ?? '（沒有錯誤訊息）';
-    counts[outcome].set(message, (counts[outcome].get(message) ?? 0) + 1);
+    counts.set(message, (counts.get(message) ?? 0) + 1);
   }
-  const list = (map: Map<string, number>) =>
-    [...map]
-      .map(([message, count]) => ({ message, count }))
-      .sort((a, b) => b.count - a.count || a.message.localeCompare(b.message));
-  return { failed: list(counts.failed), retried: list(counts.retried) };
+  return [...counts]
+    .map(([message, count]) => ({ message, count }))
+    .sort((a, b) => b.count - a.count || a.message.localeCompare(b.message));
 }
 
 /** A duration for people: `850 ms`, `12.4 s`, or `3 min 05 s`. */

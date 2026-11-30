@@ -132,16 +132,13 @@ function attempt(
 test('a try that stopped at the token limit and then succeeded is retried, and nothing failed', () => {
   const spans = [attempt('a1', 'logic', 1, 1, 'stopped at the token limit'), attempt('a2', 'logic', 1, 2)];
   assert.deepEqual(tryOutcomes(spans).get('a1'), { outcome: 'retried', lastTry: 2, lastTryFailed: false });
-  const errors = agentRunErrors(spans);
-  assert.deepEqual(errors.failed, []);
-  assert.deepEqual(errors.retried, [{ message: 'stopped at the token limit', count: 1 }]);
+  assert.deepEqual(agentRunErrors(spans), []);
 });
 
 test('when every try failed, the last try is failed and the earlier tries are retried', () => {
   const spans = [1, 2, 3].map((n) => attempt(`s${n}`, 'security', 1, n, 'HTTP 429'));
-  const errors = agentRunErrors(spans);
-  assert.deepEqual(errors.failed, [{ message: 'HTTP 429', count: 1 }]);
-  assert.deepEqual(errors.retried, [{ message: 'HTTP 429', count: 2 }]);
+  assert.deepEqual(agentRunErrors(spans), [{ message: 'HTTP 429', count: 1 }]);
+  assert.equal(tryOutcomes(spans).get('s2')!.outcome, 'retried');
   assert.deepEqual(tryOutcomes(spans).get('s1'), { outcome: 'retried', lastTry: 3, lastTryFailed: true });
 });
 
@@ -158,6 +155,6 @@ test('agentRunErrors ignores tool calls and counts a message once', () => {
     attempt('e3', 'c', 1, 1, null, true),
     { ...span('t', 'e1', 'picr.tool_call', 0, 1), status: 'error', statusMessage: 'not a file' },
   ]);
-  assert.deepEqual(errors.failed[0], { message: 'HTTP 429', count: 2 });
-  assert.equal(errors.failed.length, 2);
+  assert.deepEqual(errors[0], { message: 'HTTP 429', count: 2 });
+  assert.equal(errors.length, 2);
 });

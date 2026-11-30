@@ -28,10 +28,10 @@ It also gives, for each span, the last try of its group: its try number and whet
 
 - Alternative: compare only the try numbers in the whole run. Two batches or two files use the same try numbers, so the step and the work keys are necessary.
 
-### Decision 2: The run page shows two lists, and the timeline uses a warning mark
+### Decision 2: The run page lists only the failed tries, and the timeline uses a warning mark
 
-- `agentRunErrors` gets the outcomes and returns `{ failed, retried }`, each a list of messages with counts.
-- The run page shows the failed list in the existing error box, only when it is not empty. It shows the retried list in a quieter warning box under it.
+- `agentRunErrors` gets the outcomes and returns the messages of the failed tries with counts.
+- The run page shows the list in the existing error box, only when it is not empty. A first version also listed the retried tries in a warning box; the user found that box not useful, so the retried tries show only in the timeline and on their agent run pages.
 - The timeline shows "已重試" with the warning color for a retried span, and keeps "錯誤" with the error color for a failed span. The bar of a retried span uses the warning color.
 
 ### Decision 3: The agent run page names the last try
