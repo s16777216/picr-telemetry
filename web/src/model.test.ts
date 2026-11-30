@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   agentRunErrors,
+  tryOutcomes,
   barPosition,
   buildTree,
   defaultExpanded,
@@ -111,20 +112,52 @@ test('a run without its root opens its steps and keeps the agent runs closed', (
   assert.deepEqual([...defaultExpanded(roots)], ['s1']);
 });
 
-test('agentRunErrors counts each message of a failed agent run once, most frequent first', () => {
-  const failed = (id: string, message: string | null): Span => ({
-    ...span(id, 's1', 'picr.agent_run', 0, 1),
-    status: 'error',
+/** One try of an agent run under the step `s1`. */
+function attempt(
+  id: string,
+  focus: string,
+  batch: number,
+  tryNumber: number,
+  message: string | null = null,
+  failed = message !== null,
+): Span {
+  return {
+    ...span(id, 's1', 'picr.agent_run', tryNumber * 10, tryNumber * 10 + 5),
+    status: failed ? 'error' : 'ok',
     statusMessage: message,
-  });
+    attrs: { 'picr.agent.kind': 'review', 'picr.focus': focus, 'picr.batch': batch, 'picr.try': tryNumber },
+  };
+}
+
+test('a try that stopped at the token limit and then succeeded is retried, and nothing failed', () => {
+  const spans = [attempt('a1', 'logic', 1, 1, 'stopped at the token limit'), attempt('a2', 'logic', 1, 2)];
+  assert.deepEqual(tryOutcomes(spans).get('a1'), { outcome: 'retried', lastTry: 2, lastTryFailed: false });
+  const errors = agentRunErrors(spans);
+  assert.deepEqual(errors.failed, []);
+  assert.deepEqual(errors.retried, [{ message: 'stopped at the token limit', count: 1 }]);
+});
+
+test('when every try failed, the last try is failed and the earlier tries are retried', () => {
+  const spans = [1, 2, 3].map((n) => attempt(`s${n}`, 'security', 1, n, 'HTTP 429'));
+  const errors = agentRunErrors(spans);
+  assert.deepEqual(errors.failed, [{ message: 'HTTP 429', count: 1 }]);
+  assert.deepEqual(errors.retried, [{ message: 'HTTP 429', count: 2 }]);
+  assert.deepEqual(tryOutcomes(spans).get('s1'), { outcome: 'retried', lastTry: 3, lastTryFailed: true });
+});
+
+test('the same focus in another batch is another work item', () => {
+  const spans = [attempt('b1', 'security', 1, 1, 'HTTP 429'), attempt('b2', 'security', 2, 1)];
+  assert.equal(tryOutcomes(spans).get('b1')!.outcome, 'failed');
+  assert.equal(tryOutcomes(spans).has('b2'), false);
+});
+
+test('agentRunErrors ignores tool calls and counts a message once', () => {
   const errors = agentRunErrors([
-    failed('e1', 'HTTP 429'),
-    failed('e2', 'stream ended'),
-    failed('e3', 'HTTP 429'),
-    failed('e4', null),
-    span('ok', 's1', 'picr.agent_run', 0, 1),
+    attempt('e1', 'a', 1, 1, 'HTTP 429'),
+    attempt('e2', 'b', 1, 1, 'HTTP 429'),
+    attempt('e3', 'c', 1, 1, null, true),
     { ...span('t', 'e1', 'picr.tool_call', 0, 1), status: 'error', statusMessage: 'not a file' },
   ]);
-  assert.deepEqual(errors[0], { message: 'HTTP 429', count: 2 });
-  assert.equal(errors.length, 3);
+  assert.deepEqual(errors.failed[0], { message: 'HTTP 429', count: 2 });
+  assert.equal(errors.failed.length, 2);
 });

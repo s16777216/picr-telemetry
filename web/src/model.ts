@@ -159,18 +159,60 @@ export function spanLabel(span: Span): string {
   }
 }
 
-/** The error messages of the failed agent runs, the same message counted once,
- * most frequent first. A run that failed shows its causes this way. */
-export function agentRunErrors(spans: readonly Span[]): { message: string; count: number }[] {
-  const counts = new Map<string, number>();
+/** What happened to a failed try of an agent run (`mark-retried-agent-runs`). */
+export type TryOutcome = 'retried' | 'failed';
+
+/** The outcome of each failed agent run, and the last try of its work item.
+ * A work item is the agent runs under one step with the same kind, focus,
+ * file, and batch (design, Decision 1). A failed try that is not the last try
+ * of its work item is `retried`; a failed last try is `failed`. */
+export function tryOutcomes(
+  spans: readonly Span[],
+): Map<string, { outcome: TryOutcome; lastTry: number; lastTryFailed: boolean }> {
+  const groups = new Map<string, Span[]>();
   for (const span of spans) {
-    if (span.name !== 'picr.agent_run' || span.status !== 'error') continue;
-    const message = span.statusMessage ?? '（沒有錯誤訊息）';
-    counts.set(message, (counts.get(message) ?? 0) + 1);
+    if (span.name !== 'picr.agent_run') continue;
+    const a = span.attrs;
+    const key = [span.parentId, a['picr.agent.kind'], a['picr.focus'], a['picr.file'], a['picr.batch']]
+      .map((part) => JSON.stringify(part ?? null))
+      .join('|');
+    const group = groups.get(key) ?? [];
+    group.push(span);
+    groups.set(key, group);
   }
-  return [...counts]
-    .map(([message, count]) => ({ message, count }))
-    .sort((a, b) => b.count - a.count || a.message.localeCompare(b.message));
+  const tryOf = (span: Span) => (typeof span.attrs['picr.try'] === 'number' ? span.attrs['picr.try'] : 0);
+  const result = new Map<string, { outcome: TryOutcome; lastTry: number; lastTryFailed: boolean }>();
+  for (const group of groups.values()) {
+    group.sort((a, b) => tryOf(a) - tryOf(b) || nsToMs(a.startNs) - nsToMs(b.startNs));
+    const last = group.at(-1)!;
+    group.forEach((span) => {
+      if (span.status !== 'error') return;
+      result.set(span.spanId, {
+        outcome: span === last ? 'failed' : 'retried',
+        lastTry: tryOf(last),
+        lastTryFailed: last.status === 'error',
+      });
+    });
+  }
+  return result;
+}
+
+/** The error messages of the failed and of the retried agent runs, the same
+ * message counted once, most frequent first. */
+export function agentRunErrors(spans: readonly Span[]): Record<TryOutcome, { message: string; count: number }[]> {
+  const outcomes = tryOutcomes(spans);
+  const counts: Record<TryOutcome, Map<string, number>> = { failed: new Map(), retried: new Map() };
+  for (const span of spans) {
+    const outcome = outcomes.get(span.spanId)?.outcome;
+    if (outcome === undefined) continue;
+    const message = span.statusMessage ?? '（沒有錯誤訊息）';
+    counts[outcome].set(message, (counts[outcome].get(message) ?? 0) + 1);
+  }
+  const list = (map: Map<string, number>) =>
+    [...map]
+      .map(([message, count]) => ({ message, count }))
+      .sort((a, b) => b.count - a.count || a.message.localeCompare(b.message));
+  return { failed: list(counts.failed), retried: list(counts.retried) };
 }
 
 /** A duration for people: `850 ms`, `12.4 s`, or `3 min 05 s`. */
