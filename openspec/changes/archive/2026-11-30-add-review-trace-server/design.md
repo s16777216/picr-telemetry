@@ -82,7 +82,7 @@ A string attribute or event attribute over 4096 characters is compressed with `n
 
 ### Decision 9: Tests use `node:test` and real SQLite files in a temp folder
 
-The tests use `node:test` with `tsx`, as in pi-code-review. Each test opens a fresh database in a temp folder. The route tests use `fastify.inject()`. A fixture builder in `test/fixtures.ts` makes OTLP JSON requests with the span names and attributes of `picr`. The UI gets component tests only where the logic is not trivial (the time scale and the tree); the rest is checked by hand in a browser in the check tasks.
+The tests use `node:test` with `tsx`, as in pi-code-review. Each test opens a fresh database in a temp folder. The route tests use `fastify.inject()`. A fixture builder in `src/testing/fixtures.ts` makes OTLP JSON requests with the span names and attributes of `picr`. The UI gets component tests only where the logic is not trivial (the time scale and the tree); the rest is checked by hand in a browser in the check tasks.
 
 ### Directories and local `SPEC.md` files
 

@@ -127,8 +127,8 @@ CREATE TABLE spans (
   span_id     TEXT NOT NULL,
   parent_id   TEXT,
   name        TEXT NOT NULL,
-  start_ns    INTEGER NOT NULL,
-  end_ns      INTEGER NOT NULL,
+  start_ns    TEXT NOT NULL,         -- 奈秒的十進位字串，超過 JavaScript 的安全整數範圍
+  end_ns      TEXT NOT NULL,
   status      TEXT NOT NULL,         -- 'ok' | 'error' | 'unset'
   status_msg  TEXT,
   attrs       TEXT NOT NULL,         -- JSON；長文字換成 {"$text": id}
@@ -138,7 +138,7 @@ CREATE INDEX spans_parent ON spans (trace_id, parent_id);
 
 CREATE TABLE events (
   trace_id TEXT NOT NULL, span_id TEXT NOT NULL, seq INTEGER NOT NULL,
-  name TEXT NOT NULL, time_ns INTEGER NOT NULL, attrs TEXT NOT NULL,
+  name TEXT NOT NULL, time_ns TEXT NOT NULL, attrs TEXT NOT NULL,
   PRIMARY KEY (trace_id, span_id, seq)
 );
 
@@ -152,10 +152,11 @@ CREATE TABLE ignored_traces (
 CREATE TABLE texts (
   id       INTEGER PRIMARY KEY,
   trace_id TEXT NOT NULL,
+  span_id  TEXT NOT NULL,             -- span 再次到達時，用來換掉它自己的長文字
   gzip     BLOB NOT NULL,
   length   INTEGER NOT NULL
 );
-CREATE INDEX texts_trace ON texts (trace_id);
+CREATE INDEX texts_span ON texts (trace_id, span_id);
 ```
 
 決定：長文字跟 span 分開存，並用 gzip 壓縮。列表和樹狀圖只讀 `spans`，不會載入幾 MB 的 prompt；使用者點開某個 agent run 時才讀 `texts`。
