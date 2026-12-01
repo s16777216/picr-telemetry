@@ -1,6 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import { getSpans, getText } from './api.ts';
-import { formatDuration, isTextRef, nsToMs, routeHash, type AttrValue, type Attrs, type Span } from './model.ts';
+import {
+  formatDuration,
+  isTextRef,
+  nsToMs,
+  routeHash,
+  tryOutcomes,
+  type AttrValue,
+  type Attrs,
+  type Span,
+} from './model.ts';
 
 /** One entry of the conversation of an agent run, in time order. */
 type Entry =
@@ -50,13 +59,21 @@ export function AgentPage({ traceId, spanId }: { traceId: string; spanId: string
   if (agent === undefined) return <p className="error-text">這筆執行紀錄裡找不到這個 agent run。</p>;
 
   const a = agent.attrs;
+  // A failed try that the client tried again is retried, not failed (`mark-retried-agent-runs`).
+  const outcome = tryOutcomes(spans).get(agent.spanId);
+  const status =
+    agent.status !== 'error'
+      ? '正常'
+      : outcome?.outcome === 'retried'
+        ? `已重試：第 ${outcome.lastTry} 次${outcome.lastTryFailed ? '仍失敗' : '成功'}`
+        : '錯誤（見下方）';
   const facts: [string, string][] = [
     ['種類', String(a['picr.agent.kind'] ?? '–')],
     ['Review focus / 檔案', String(a['picr.focus'] ?? a['picr.file'] ?? '–')],
     ['Batch', a['picr.batch'] === undefined || a['picr.batch'] === null ? '–' : String(a['picr.batch'])],
     ['第幾次嘗試', String(a['picr.try'] ?? '–')],
     ['耗時', formatDuration(nsToMs(agent.endNs) - nsToMs(agent.startNs))],
-    ['狀態', agent.status === 'error' ? '錯誤（見下方）' : '正常'],
+    ['狀態', status],
   ];
 
   return (
@@ -79,8 +96,8 @@ export function AgentPage({ traceId, spanId }: { traceId: string; spanId: string
           ))}
         </dl>
         {agent.status === 'error' && (
-          <div className="error-box">
-            <p className="error-box-title">錯誤訊息</p>
+          <div className={outcome?.outcome === 'retried' ? 'error-box retried-box' : 'error-box'}>
+            <p className="error-box-title">{outcome?.outcome === 'retried' ? '這次嘗試的錯誤訊息' : '錯誤訊息'}</p>
             <code>{agent.statusMessage ?? '（沒有錯誤訊息）'}</code>
           </div>
         )}

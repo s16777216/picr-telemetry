@@ -547,3 +547,24 @@ section > .text-block {
   color: var(--err);
   font-variant-numeric: tabular-nums;
 }
+
+/* A failed try that the client tried again (mark-retried-agent-runs). */
+.retried-box {
+  border-color: var(--warn);
+  background: var(--warn-soft);
+}
+.retried-box .error-box-title,
+.retried-box .error-count {
+  color: var(--warn);
+}
+.retried-mark {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--warn);
+  background: var(--warn-soft);
+  border-radius: 4px;
+  padding: 0 6px;
+}
+.is-retried .bar {
+  background: var(--warn);
+}

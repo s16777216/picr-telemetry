@@ -3,6 +3,7 @@ import { getRun, getSpans } from './api.ts';
 import {
   agentRunErrors,
   barPosition,
+  tryOutcomes,
   buildTree,
   defaultExpanded,
   formatDuration,
@@ -81,24 +82,7 @@ function RunSummary({ run, spans }: { run: Run; spans: Span[] }) {
           </div>
         ))}
       </dl>
-      {errors.length > 0 && (
-        <div className="error-box">
-          <p className="error-box-title">失敗的 agent run（{errors.reduce((sum, item) => sum + item.count, 0)}）</p>
-          <ul>
-            {errors.slice(0, MAX_ERRORS_SHOWN).map((item) => (
-              <li key={item.message}>
-                {item.count > 1 && <span className="error-count">×{item.count}</span>}
-                <code>{item.message}</code>
-              </li>
-            ))}
-          </ul>
-          {errors.length > MAX_ERRORS_SHOWN && (
-            <p className="muted small">
-              還有 {errors.length - MAX_ERRORS_SHOWN} 種訊息，請在時間軸點開各個 agent run。
-            </p>
-          )}
-        </div>
-      )}
+      <ErrorList title="失敗的 agent run" items={errors} />
     </div>
   );
 }
@@ -106,12 +90,38 @@ function RunSummary({ run, spans }: { run: Run; spans: Span[] }) {
 /** The distinct error messages that the run page lists before the timeline. */
 const MAX_ERRORS_SHOWN = 5;
 
+/** The error messages of the failed tries. A retried try is not listed: the
+ * timeline and its agent run page show it (`mark-retried-agent-runs`). An empty
+ * list shows nothing. */
+function ErrorList({ title, items }: { title: string; items: { message: string; count: number }[] }) {
+  if (items.length === 0) return null;
+  return (
+    <div className="error-box">
+      <p className="error-box-title">
+        {title}（{items.reduce((sum, item) => sum + item.count, 0)}）
+      </p>
+      <ul>
+        {items.slice(0, MAX_ERRORS_SHOWN).map((item) => (
+          <li key={item.message}>
+            {item.count > 1 && <span className="error-count">×{item.count}</span>}
+            <code>{item.message}</code>
+          </li>
+        ))}
+      </ul>
+      {items.length > MAX_ERRORS_SHOWN && (
+        <p className="muted small">還有 {items.length - MAX_ERRORS_SHOWN} 種訊息，請在時間軸點開各個 agent run。</p>
+      )}
+    </div>
+  );
+}
+
 function Timeline({ traceId, spans }: { traceId: string; spans: Span[] }) {
   const roots = useMemo(() => buildTree(spans), [spans]);
   const scale = useMemo(() => timeScale(spans), [spans]);
   const [expanded, setExpanded] = useState<Set<string>>(() => defaultExpanded(roots));
   const rows = visibleRows(roots, expanded);
   const total = scale.endMs - scale.startMs;
+  const outcomes = useMemo(() => tryOutcomes(spans), [spans]);
 
   const toggle = (spanId: string) =>
     setExpanded((current) => {
@@ -150,11 +160,10 @@ function Timeline({ traceId, spans }: { traceId: string; spans: Span[] }) {
           const counts =
             typeof after === 'number' ? `${typeof before === 'number' ? `${before} → ` : '→ '}${after}` : null;
           const duration = nsToMs(span.endNs) - nsToMs(span.startNs);
+          const retried = outcomes.get(span.spanId)?.outcome === 'retried';
+          const state = span.status !== 'error' ? '' : retried ? 'is-retried' : 'is-error';
           return (
-            <div
-              key={span.spanId}
-              className={`tl-row kind-${span.name.replace(/\./g, '-')} ${span.status === 'error' ? 'is-error' : ''}`}
-            >
+            <div key={span.spanId} className={`tl-row kind-${span.name.replace(/\./g, '-')} ${state}`}>
               <div className="tl-label" style={{ paddingLeft: `${node.depth * 16}px` }}>
                 {hasChildren ? (
                   <button
@@ -177,8 +186,8 @@ function Timeline({ traceId, spans }: { traceId: string; spans: Span[] }) {
                 {counts !== null && <span className="counts">findings {counts}</span>}
                 {hasChildren && !isOpen && <span className="child-count">{node.children.length}</span>}
                 {span.status === 'error' && (
-                  <span className="error-mark" title={span.statusMessage ?? '錯誤'}>
-                    錯誤
+                  <span className={retried ? 'retried-mark' : 'error-mark'} title={span.statusMessage ?? '錯誤'}>
+                    {retried ? '已重試' : '錯誤'}
                   </span>
                 )}
               </div>
