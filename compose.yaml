@@ -1,7 +1,6 @@
 services:
   picr-telemetry:
     build: .
-    image: picr-telemetry:latest
     restart: unless-stopped
     ports:
       - '4318:4318' # ingest: the GitLab runners
