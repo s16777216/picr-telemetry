@@ -102,3 +102,88 @@ sudo systemctl restart picr-telemetry
 ```
 
 資料庫的 schema 會在服務啟動時自動升級。
+
+## 用 Docker Compose 執行
+
+這是 systemd 之外的另一種部署方式，兩種擇一，不要同時在同一台主機執行。主機只需要 Docker 和 Docker Compose，不需要安裝 Node。
+
+### 啟動
+
+```bash
+cd /opt/picr-telemetry
+docker compose up -d --build
+docker compose ps                       # STATUS 應顯示 healthy
+curl http://127.0.0.1:8080/healthz      # {"status":"ok"}
+```
+
+`compose.yaml` 把 `4318` 和 `8080` 發佈到主機，資料放在命名 volume `picr-data`（容器內的 `/data`）。重建或刪除容器不會刪掉資料。要改保留天數，在啟動前設定 `RETENTION_DAYS`，或寫進同資料夾的 `.env`：
+
+```bash
+RETENTION_DAYS=30 docker compose up -d
+```
+
+用 `docker compose logs -f` 看服務的輸出。
+
+### 防火牆
+
+> **注意：Docker 發佈的 port 不受 `ufw` 限制。** Docker 自己寫 `iptables` 規則，而且排在 `ufw` 之前。照上面的 `ufw allow` 設定後，`4318` 和 `8080` 仍然對整個網路開放。trace 裡有被審查的程式碼，請用下面其中一種方式限制來源。
+
+方式一：只綁定在特定的主機位址。改 `compose.yaml` 的 `ports`，例如只綁在內網網卡：
+
+```yaml
+ports:
+  - '10.0.0.5:4318:4318'
+  - '10.0.0.5:8080:8080'
+```
+
+這只限制「哪張網卡可以連」，不能分來源網段。
+
+方式二：在 `DOCKER-USER` chain 加規則，可以分來源網段。這個 chain 在 Docker 自己的規則之前執行。下面的 `-i eth0` 要換成對外的網卡；`--ctorigdstport` 是進入 NAT 之前的目的 port：
+
+```bash
+# 4318：只開給 GitLab runner
+sudo iptables -I DOCKER-USER -i eth0 -p tcp -m conntrack --ctorigdstport 4318 ! -s <GitLab runner 的網段> -j DROP
+# 8080：只開給團隊的網段
+sudo iptables -I DOCKER-USER -i eth0 -p tcp -m conntrack --ctorigdstport 8080 ! -s <團隊的網段> -j DROP
+```
+
+`iptables` 規則重開機後會消失，請用 `iptables-persistent` 或等效工具保存。設定後，請從不在允許網段的機器用 `curl` 測試，確認連線被拒絕。
+
+### 備份
+
+映像裡沒有 `sqlite3`，所以改用 bind mount，在主機上備份。把 `compose.yaml` 的 volume 改成主機資料夾：
+
+```yaml
+volumes:
+  - /var/lib/picr-telemetry:/data
+```
+
+並把資料夾交給容器內的 `node` 使用者（uid 1000），否則服務打不開資料庫：
+
+```bash
+sudo mkdir -p /var/lib/picr-telemetry
+sudo chown 1000:1000 /var/lib/picr-telemetry
+```
+
+之後備份的指令跟 systemd 部署相同。服務執行中也可以安全備份：
+
+```bash
+sqlite3 /var/lib/picr-telemetry/picr-telemetry.sqlite ".backup '/backup/picr-telemetry-$(date +%F).sqlite'"
+```
+
+### 更新版本
+
+```bash
+cd /opt/picr-telemetry
+git pull
+docker compose up -d --build
+```
+
+資料庫的 schema 會在服務啟動時自動升級。要退回舊版時，用 `git checkout` 切到舊的 commit，再執行同一個指令。
+
+### 從 systemd 換成 Docker Compose
+
+1. 停掉舊的服務：`sudo systemctl disable --now picr-telemetry`。
+2. 依上面的「備份」一節準備 bind mount 資料夾，把舊的 `/var/lib/picr-telemetry/picr-telemetry.sqlite` 複製進去，並 `chown 1000:1000`。複製前先停服務，並一起複製 `-wal` 和 `-shm` 檔（若有）。
+3. 執行 `docker compose up -d --build`，用 `curl` 確認 `/healthz`。
+4. 要退回時，執行 `docker compose down`，再 `sudo systemctl enable --now picr-telemetry`。
