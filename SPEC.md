@@ -9,5 +9,6 @@ Receives the OpenTelemetry traces of pi-code-review review runs, stores them in 
 - `src/`: the service: ingest, database, read API, sweepers, and settings. See `src/SPEC.md`.
 - `web/`: the React web UI. See `web/SPEC.md`.
 - `deploy/`: the systemd unit.
+- `Dockerfile`, `compose.yaml`, `.dockerignore`: the container image and the Docker Compose setup.
 - `docs/`: the design (`design.md`) and the deployment page (`deploy.md`).
 - `openspec/`: the specs and the changes.

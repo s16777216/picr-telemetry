@@ -1,0 +1,29 @@
+services:
+  picr-telemetry:
+    build: .
+    image: picr-telemetry:latest
+    restart: unless-stopped
+    ports:
+      - '4318:4318' # ingest: the GitLab runners
+      - '8080:8080' # UI and API: the team
+    environment:
+      HOST: 0.0.0.0 # inside the container, listen on every interface
+      INGEST_PORT: 4318
+      UI_PORT: 8080
+      DATABASE_PATH: /data/picr-telemetry.sqlite
+      RETENTION_DAYS: ${RETENTION_DAYS:-90}
+    volumes:
+      - picr-data:/data
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:8080/healthz').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  picr-data:
