@@ -21,4 +21,4 @@
 
 - [x] 4.1 Send a real `review` trace and a real `publish` trace from pi-code-review to a local service, and open the merge request page. Ask the user before a `publish` run writes to GitLab.
 - [x] 4.2 Run `npm run build`, `npm test`, `npm run lint`, and `npm run format:check`. Verify that all pass.
-- [ ] 4.3 Run `openspec-sync-specs` for `trace-ingest`, `run-query-api`, `run-viewer`, and the three `SPEC.md` files. Ask the user to approve each `SPEC.md` change first.
+- [x] 4.3 Run `openspec-sync-specs` for `trace-ingest`, `run-query-api`, `run-viewer`, and the three `SPEC.md` files. Ask the user to approve each `SPEC.md` change first.

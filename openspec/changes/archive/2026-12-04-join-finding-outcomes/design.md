@@ -82,6 +82,6 @@ Migration 2 runs once when the service starts with the new code. It adds the two
 
 ## Local SPEC.md updates
 
-- `SPEC.md`: the purpose says that the service also keeps the discussion writes of `publish`. Pending.
-- `src/SPEC.md`: the `ingest/` entry keeps the discussion writes in place of "drops `publish` traces", and the `api/` entry names the outcomes join. Pending.
-- `web/SPEC.md`: the contents list `MergeRequestPage.tsx`. Pending.
+- `SPEC.md`: the purpose says that the service also keeps the discussion writes of `publish`. Done (synced, approved by the user).
+- `src/SPEC.md`: the `ingest/` entry keeps the discussion writes in place of "drops `publish` traces", and the `api/` entry names the outcomes join. Done (synced, approved by the user).
+- `web/SPEC.md`: the contents list `MergeRequestPage.tsx`. Done (synced, approved by the user).
