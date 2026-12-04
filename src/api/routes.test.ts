@@ -4,7 +4,7 @@ import Fastify from 'fastify';
 import { openDatabase, type Db } from '../db/database.ts';
 import { parseTraceRequest } from '../ingest/parse.ts';
 import { storeSpans } from '../ingest/store.ts';
-import { reviewTrace, traceRequest, type FixtureSpan } from '../testing/fixtures.ts';
+import { outcomeReviewTrace, publishTrace, reviewTrace, traceRequest, type FixtureSpan } from '../testing/fixtures.ts';
 import { registerApi } from './routes.ts';
 
 function store(db: Db, spans: FixtureSpan[], now = Date.now()): void {
@@ -137,4 +137,165 @@ test('GET /healthz is 200 with a readable database and 503 without it', async ()
   assert.equal((await app.inject({ method: 'GET', url: '/healthz' })).statusCode, 200);
   db.close();
   assert.equal((await app.inject({ method: 'GET', url: '/healthz' })).statusCode, 503);
+});
+
+const ANCHOR = '0123456789abcdef';
+
+interface OutcomesBody {
+  runs: { traceId: string }[];
+  publishRuns: { traceId: string; reviewTraceId: string | null }[];
+  tracks: {
+    anchor: string;
+    status: string;
+    discussionIds: string[];
+    personNotes: number | null;
+    summaries: unknown[];
+    items: { name: string; traceId: string; attrs: Record<string, unknown> }[];
+  }[];
+  unmatched: unknown[];
+}
+
+async function outcomes(db: Db, url = '/api/outcomes?project=10&mr=66'): Promise<OutcomesBody> {
+  const response = await api(db).inject({ method: 'GET', url });
+  assert.equal(response.statusCode, 200);
+  return response.json() as OutcomesBody;
+}
+
+test('GET /api/outcomes joins a finding, its discussion, a judgment, and the resolve write', async () => {
+  const db = openDatabase(':memory:');
+  const first = outcomeReviewTrace(undefined, {
+    root: [
+      {
+        name: 'picr.finding',
+        atMs: 29_000,
+        attributes: {
+          'picr.anchor': ANCHOR,
+          'picr.file': 'src/a.ts',
+          'picr.line': 12,
+          'picr.summary': 'Bug.',
+          'picr.severity': 'high',
+        },
+      },
+    ],
+  });
+  store(db, first.spans);
+  const publish1 = publishTrace(undefined, {
+    startMs: 40_000,
+    review: { traceId: first.traceId, spanId: first.rootSpanId },
+    writes: [{ action: 'create', anchor: ANCHOR, severity: 'high', file: 'src/a.ts', line: 12 }],
+  });
+  store(db, [...publish1.writes, publish1.root]);
+  const second = outcomeReviewTrace(undefined, {
+    startMs: 100_000,
+    root: [
+      {
+        name: 'picr.discussion.state',
+        atMs: 100_000,
+        attributes: {
+          'picr.discussion_id': 'd1',
+          'picr.anchor': ANCHOR,
+          'picr.resolved': false,
+          'picr.person_notes': 0,
+        },
+      },
+    ],
+    discussionJudgment: [
+      {
+        name: 'picr.discussion.judgment',
+        attributes: {
+          'picr.discussion_id': 'd1',
+          'picr.anchor': ANCHOR,
+          'picr.judgment': 'fixed',
+          'picr.reason': 'The check is there.',
+        },
+      },
+    ],
+    verifyAgent: [
+      {
+        name: 'picr.verify_agent.declaration',
+        attributes: { 'picr.discussion_id': 'd1', 'picr.anchor': ANCHOR, 'picr.decision': 'resolve' },
+      },
+    ],
+  });
+  store(db, second.spans);
+  const publish2 = publishTrace(undefined, { startMs: 140_000, writes: [{ action: 'resolve', discussionId: 'd1' }] });
+  store(db, [...publish2.writes, publish2.root]);
+
+  const body = await outcomes(db);
+  assert.deepEqual(
+    body.runs.map((run) => run.traceId),
+    [first.traceId, second.traceId],
+  );
+  assert.equal(body.publishRuns[0]!.reviewTraceId, first.traceId);
+  assert.equal(body.tracks.length, 1);
+  const [track] = body.tracks;
+  assert.equal(track!.status, 'fixed');
+  assert.deepEqual(track!.discussionIds, ['d1']);
+  assert.deepEqual(
+    track!.items.map((item) => item.name),
+    [
+      'picr.finding',
+      'picr.publish.create_discussion',
+      'picr.discussion.state',
+      'picr.discussion.judgment',
+      'picr.verify_agent.declaration',
+      'picr.publish.resolve',
+    ],
+  );
+  assert.equal(track!.items[5]!.traceId, publish2.traceId);
+  assert.deepEqual(body.unmatched, []);
+});
+
+test('GET /api/outcomes gives a person resolve, an open answer, a rejected finding, and an unpublished finding', async () => {
+  const db = openDatabase(':memory:');
+  const run = outcomeReviewTrace(undefined, {
+    root: [
+      {
+        name: 'picr.discussion.state',
+        attributes: {
+          'picr.discussion_id': 'd1',
+          'picr.anchor': 'aaaaaaaaaaaaaaaa',
+          'picr.resolved': true,
+          'picr.person_notes': 1,
+        },
+      },
+      {
+        name: 'picr.discussion.state',
+        attributes: {
+          'picr.discussion_id': 'd2',
+          'picr.anchor': 'bbbbbbbbbbbbbbbb',
+          'picr.resolved': false,
+          'picr.person_notes': 1,
+        },
+      },
+      { name: 'picr.finding', attributes: { 'picr.anchor': 'cccccccccccccccc', 'picr.summary': 'Not published.' } },
+    ],
+    verification: [
+      {
+        name: 'picr.finding.verdict',
+        attributes: { 'picr.anchor': 'dddddddddddddddd', 'picr.verdict': 'rejected', 'picr.reason': 'x'.repeat(5_000) },
+      },
+    ],
+  });
+  store(db, run.spans);
+  const status = Object.fromEntries((await outcomes(db)).tracks.map((track) => [track.anchor, track]));
+  assert.equal(status.aaaaaaaaaaaaaaaa!.status, 'resolved_by_person');
+  assert.equal(status.bbbbbbbbbbbbbbbb!.status, 'open');
+  assert.equal(status.bbbbbbbbbbbbbbbb!.personNotes, 1);
+  assert.equal(status.cccccccccccccccc!.status, 'not_published');
+  assert.equal(status.dddddddddddddddd!.status, 'dropped');
+  // A long reason is a reference with its length, as in the spans of a run.
+  const reason = status.dddddddddddddddd!.items[0]!.attrs['picr.reason'] as { $text: number; length: number };
+  assert.equal(reason.length, 5_000);
+});
+
+test('GET /api/outcomes gives no tracks for another merge request, and 400 without mr', async () => {
+  const db = openDatabase(':memory:');
+  const run = outcomeReviewTrace(undefined, {
+    root: [{ name: 'picr.finding', attributes: { 'picr.anchor': ANCHOR } }],
+  });
+  store(db, run.spans);
+  const other = await outcomes(db, '/api/outcomes?project=10&mr=67');
+  assert.deepEqual(other.tracks, []);
+  assert.equal((await api(db).inject({ method: 'GET', url: '/api/outcomes?project=10' })).statusCode, 400);
 });

@@ -60,11 +60,13 @@ Alternative: fill a table of tracks at ingest. It was not chosen for this change
 - Each event and write is one item of the track, with its time, its name, its run, and its attributes. The time of an event is its own time; the time of a write is `time_ms`.
 - The status follows the spec "Return the finding outcomes of a merge request". The order of the checks is `fixed`, `resolved_by_person`, `open`, `not_published`, `dropped`.
 - `fixed` means that this tool resolved the discussion. pi-code-review resolves a discussion only after the verify agent decides `resolve`, which it does after the judge finds it fixed. The `resolve` decision counts even when no `publish` run follows: the resolve write is then missing, but the next state event shows the result.
-- The file and the line of a track come from its latest item that has them. The severity comes from its latest `picr.finding` event, or from its `create` write.
+- The file and the line of a track come from its latest item that has them.
+- Two findings that start on the same line have the same anchor. A real run on a merge request showed this: a `high` finding and a `medium` finding on one line made one track, and the track showed `medium`. So the severity of a track is the highest severity of the `picr.finding` events of the latest run that has them. A track without a `picr.finding` event takes the highest severity of its `create` writes. The latest run decides, so a later run can lower the severity.
+- A track holds the IDs of all its discussions, in the order of their first item. The same anchor can belong to more than one discussion. The anchor must become unique in pi-code-review; this change does not fix that.
 
 ### Decision 5: The UI page
 
-A new route `#/mr/<project>/<mr>` shows `MergeRequestPage.tsx`. It reads `GET /api/outcomes`. The top line shows the count of each status. A status filter has one button for each status and one for all. A table has one row for each track. A row opens to the list of its items, each with a link to `#/run/<traceId>` for a `review` item. A long reason or summary shows its first part and loads the full text on a click, as on the agent run page. The labels are in Traditional Chinese, as on the other pages. The run list links the merge request IID of each row, and the run page links it in its header.
+A new route `#mr-<project>-<mr>` shows `MergeRequestPage.tsx`. It reads `GET /api/outcomes`. The top line shows the count of each status. A status filter has one button for each status and one for all. A table has one row for each track. A row opens to the list of its items, each with a link to `#run-<traceId>` for a `review` item. A long reason or summary shows its first part and loads the full text on a click, as on the agent run page. The labels are in Traditional Chinese, as on the other pages. The run list links the merge request IID of each row, and the run page links it in its header.
 
 ## Risks / Trade-offs
 

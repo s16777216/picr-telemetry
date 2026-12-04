@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Return the finding outcomes of a merge request
-`GET /api/outcomes?project=<project ID>&mr=<merge request IID>` SHALL return the `review` runs and the `publish` records of that merge request, and one track for each anchor in their outcome events and discussion writes. The service SHALL answer status `400` when `project` or `mr` is missing. The service SHALL join the events and the writes by the anchor. The service SHALL join a write or an event that has only a discussion ID to the anchor that a `picr.discussion.state` or `picr.discussion.judgment` event gives for that discussion ID. The answer SHALL list each write that the service cannot join to an anchor apart from the tracks. Each track SHALL hold the anchor, the file, the line, the latest severity, the summaries of its findings, the discussion ID when it is known, the number of notes of a person from the latest `picr.discussion.state` event, its status, and its events and writes in time order with the trace ID of their run. The status SHALL be:
+`GET /api/outcomes?project=<project ID>&mr=<merge request IID>` SHALL return the `review` runs and the `publish` records of that merge request, and one track for each anchor in their outcome events and discussion writes. The service SHALL answer status `400` when `project` or `mr` is missing. The service SHALL join the events and the writes by the anchor. The service SHALL join a write or an event that has only a discussion ID to the anchor that a `picr.discussion.state` or `picr.discussion.judgment` event gives for that discussion ID. The answer SHALL list each write that the service cannot join to an anchor apart from the tracks. Each track SHALL hold the anchor, the file, the line, the severity, the summaries of its findings, the IDs of all its discussions in the order of their first item, the number of notes of a person from the latest `picr.discussion.state` event, its status, and its events and writes in time order with the trace ID of their run. Two findings can have the same anchor. The severity of a track SHALL be the highest severity of the `picr.finding` events of the latest run that has a `picr.finding` event for the anchor. A track without a `picr.finding` event SHALL take the highest severity of its `create` writes. The order of the severities from high to low is `critical`, `high`, `medium`, `low`, `pre_existing`. The status SHALL be:
 
 - `fixed` when a `picr.publish.resolve` write or a `picr.verify_agent.declaration` event with the decision `resolve` exists for the discussion, no later `picr.publish.reopen` write exists, and no later `picr.discussion.state` event has resolved `false`.
 - `resolved_by_person` when the latest `picr.discussion.state` event of the discussion has resolved `true`, and the track is not `fixed`.
@@ -30,6 +30,10 @@ The answer SHALL give each long summary or reason as a reference and a length, a
 #### Scenario: A finding that no run published
 - **WHEN** a run has a `picr.finding` event with the anchor `0123456789abcdef`, and no `publish` record of the merge request has a write with that anchor
 - **THEN** the track of that anchor has the status `not_published`
+
+#### Scenario: Two findings with the same anchor
+- **WHEN** a run has a `picr.finding` event with the severity `high` and a `picr.finding` event with the severity `medium`, both with the anchor `a5686bf788fe5ebf`, and a `publish` run replies to the discussions `d1` and `d2` with that anchor
+- **THEN** the track of that anchor has the severity `high`, two summaries, and the discussion IDs `d1` and `d2`
 
 #### Scenario: A request without a merge request
 - **WHEN** a client sends `GET /api/outcomes?project=10`

@@ -11,6 +11,12 @@ export interface ParsedEvent {
   attrs: Attrs;
 }
 
+/** A link from a span to a span of another trace. */
+export interface ParsedLink {
+  traceId: string;
+  spanId: string;
+}
+
 export interface ParsedSpan {
   traceId: string;
   spanId: string;
@@ -22,6 +28,7 @@ export interface ParsedSpan {
   statusMessage: string | null;
   attrs: Attrs;
   events: ParsedEvent[];
+  links: ParsedLink[];
 }
 
 /** The request does not have the shape of an OTLP trace request. */
@@ -109,6 +116,17 @@ function convertSpan(value: unknown, where: string): ParsedSpan {
         attrs: convertAttributes(event.attributes, `${at}.attributes`),
       };
     }),
+    // A link with a bad ID is skipped. The store reads only the link of
+    // `publish` to `review` (`join-finding-outcomes` design, Decision 2).
+    links: list(value.links, `${where}.links`).flatMap((link) =>
+      isObject(link) &&
+      typeof link.traceId === 'string' &&
+      TRACE_ID.test(link.traceId) &&
+      typeof link.spanId === 'string' &&
+      SPAN_ID.test(link.spanId)
+        ? [{ traceId: link.traceId.toLowerCase(), spanId: link.spanId.toLowerCase() }]
+        : [],
+    ),
   };
 }
 

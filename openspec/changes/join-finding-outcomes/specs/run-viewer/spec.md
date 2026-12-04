@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Show the finding outcomes of a merge request
-The merge request page SHALL show the number of tracks for each status, and one row for each track with its status, its severity, its file and line, its latest summary, its discussion ID, and its number of notes of a person. A person SHALL be able to filter the rows by status. A person SHALL be able to open a row and see its events and writes in time order, each with its kind, its verdict, judgment, or decision, its reason, and a link to its run. The page SHALL load a long text only when the person opens it. Each row of the run list and the run page SHALL link to the merge request page of their run when the run has a project ID and a merge request IID. The merge request page SHALL have its own address.
+The merge request page SHALL show the number of tracks for each status, and one row for each track with its status, its severity, its file and line, its latest summary, the IDs of its discussions, and its number of notes of a person. A person SHALL be able to filter the rows by status. A person SHALL be able to open a row and see its events and writes in time order, each with its kind, its verdict, judgment, or decision, its reason, and a link to its run. The page SHALL load a long text only when the person opens it. Each row of the run list and the run page SHALL link to the merge request page of their run when the run has a project ID and a merge request IID. The merge request page SHALL have its own address.
 
 #### Scenario: Open the outcomes of a merge request
 - **WHEN** a person opens the merge request page of project `10` and merge request `66`, which has 3 tracks `open` and 2 tracks `fixed`

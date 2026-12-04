@@ -1,10 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { openDatabase } from './database.ts';
+import { dirname, join } from 'node:path';
+import Database from 'better-sqlite3';
+import { MIGRATIONS, openDatabase } from './database.ts';
 import { isTextRef, readText, storeLongTexts, TEXT_LIMIT } from './texts.ts';
+
+function mkdirFor(path: string): void {
+  mkdirSync(dirname(path), { recursive: true });
+}
 
 function withDatabaseFile(run: (path: string) => void): void {
   const dir = mkdtempSync(join(tmpdir(), 'picr-telemetry-'));
@@ -27,7 +32,9 @@ test('a new database has every table and index of the design, in WAL mode', () =
       'runs',
       'spans',
       'events',
-      'ignored_traces',
+      'publish_runs',
+      'publish_writes',
+      'publish_runs_mr',
       'texts',
       'schema_version',
       'runs_mr',
@@ -51,6 +58,28 @@ test('a second open does not apply the schema again', () => {
     assert.equal((second.prepare('SELECT COUNT(*) AS n FROM runs').get() as { n: number }).n, 1);
     assert.equal((second.prepare('SELECT version FROM schema_version').all() as unknown[]).length, 1);
     second.close();
+  });
+});
+
+test('a version 1 database moves to version 2 and keeps its runs', () => {
+  withDatabaseFile((path) => {
+    mkdirFor(path);
+    const old = new Database(path);
+    old.exec(MIGRATIONS[0]!);
+    old.exec('CREATE TABLE schema_version (version INTEGER NOT NULL); INSERT INTO schema_version VALUES (1);');
+    old.prepare("INSERT INTO runs (trace_id, state, last_seen_at) VALUES ('t1', 'done', 1)").run();
+    old.prepare("INSERT INTO ignored_traces (trace_id, ignored_at) VALUES ('t2', 1)").run();
+    old.close();
+    const db = openDatabase(path);
+    assert.equal((db.prepare('SELECT version FROM schema_version').get() as { version: number }).version, 2);
+    assert.equal((db.prepare('SELECT COUNT(*) AS n FROM runs').get() as { n: number }).n, 1);
+    const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map(
+      (row) => row.name,
+    );
+    assert.ok(tables.includes('publish_runs'));
+    assert.ok(tables.includes('publish_writes'));
+    assert.ok(!tables.includes('ignored_traces'));
+    db.close();
   });
 });
 

@@ -9,8 +9,6 @@ export const STALE_AFTER_MS = 30 * 60_000;
 export const STALE_CHECK_EVERY_MS = 5 * 60_000;
 /** How often the service deletes old data. */
 export const DELETE_EVERY_MS = 24 * 60 * 60_000;
-/** How long an ignored trace ID is kept. */
-export const IGNORED_TRACE_KEEP_MS = 24 * 60 * 60_000;
 
 const DAY_MS = 24 * 60 * 60_000;
 
@@ -23,8 +21,8 @@ export function markStaleRuns(db: Db, now: number): number {
 }
 
 /** Deletes each run whose last span arrived more than `retentionDays` ago,
- * with its spans, events, and texts, and each ignored trace ID older than
- * one day. Returns the number of deleted runs. */
+ * with its spans, events, and texts, and each `publish` record as old, with
+ * its discussion writes. Returns the number of deleted runs. */
 export function deleteOldData(db: Db, now: number, retentionDays: number): number {
   const cutoff = now - retentionDays * DAY_MS;
   const deleted = db.transaction(() => {
@@ -35,7 +33,10 @@ export function deleteOldData(db: Db, now: number, retentionDays: number): numbe
       const remove = db.prepare(`DELETE FROM ${table} WHERE trace_id = ?`);
       for (const traceId of old) remove.run(traceId);
     }
-    db.prepare('DELETE FROM ignored_traces WHERE ignored_at < ?').run(now - IGNORED_TRACE_KEEP_MS);
+    db.prepare(
+      'DELETE FROM publish_writes WHERE trace_id IN (SELECT trace_id FROM publish_runs WHERE last_seen_at < ?)',
+    ).run(cutoff);
+    db.prepare('DELETE FROM publish_runs WHERE last_seen_at < ?').run(cutoff);
     return old.length;
   })();
   if (deleted > 0) db.pragma('incremental_vacuum');

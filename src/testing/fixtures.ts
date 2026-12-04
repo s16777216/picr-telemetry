@@ -18,6 +18,7 @@ export interface FixtureSpan {
   events?: { name: string; atMs?: number; attributes?: Record<string, FixtureValue> }[];
   status?: 'unset' | 'ok' | 'error';
   statusMessage?: string;
+  links?: { traceId: string; spanId: string }[];
 }
 
 /** The epoch time, in milliseconds, at which every fixture trace starts. */
@@ -63,7 +64,7 @@ export function otlpSpan(span: FixtureSpan): Record<string, unknown> {
       code: STATUS_CODE[span.status ?? 'ok'],
       ...(span.statusMessage === undefined ? {} : { message: span.statusMessage }),
     },
-    links: [],
+    links: (span.links ?? []).map((link) => ({ ...link, attributes: [], droppedAttributesCount: 0 })),
     droppedLinksCount: 0,
   };
 }
@@ -198,19 +199,148 @@ export function modelRequest(
   };
 }
 
-/** The spans of a publish run: the root and one host request. */
-export function publishTrace(traceId = hexId(32)): { traceId: string; root: FixtureSpan; others: FixtureSpan[] } {
+/** One discussion write of a `publish` run. */
+export interface FixtureWrite {
+  action: 'create' | 'reply' | 'resolve' | 'reopen';
+  /** Milliseconds after the start of the trace epoch; the default is 1 second after the root starts. */
+  atMs?: number;
+  discussionId?: string;
+  anchor?: string;
+  severity?: string;
+  file?: string;
+  line?: number;
+  endLine?: number;
+}
+
+const WRITE_SPAN = {
+  create: 'picr.publish.create_discussion',
+  reply: 'picr.publish.reply',
+  resolve: 'picr.publish.resolve',
+  reopen: 'picr.publish.reopen',
+} as const;
+
+/** The spans of a publish run: the root, one host request (`others`), the
+ * status comment, and one span for each discussion write. */
+export function publishTrace(
+  traceId = hexId(32),
+  options: {
+    projectId?: string;
+    mrIid?: string;
+    startMs?: number;
+    review?: { traceId: string; spanId: string };
+    writes?: FixtureWrite[];
+  } = {},
+): { traceId: string; root: FixtureSpan; others: FixtureSpan[]; statusComment: FixtureSpan; writes: FixtureSpan[] } {
   const rootId = hexId(16);
+  const startMs = options.startMs ?? 0;
+  const writes = (options.writes ?? []).map((write): FixtureSpan => {
+    const attributes: Record<string, FixtureValue> = {};
+    if (write.discussionId !== undefined) attributes['picr.discussion_id'] = write.discussionId;
+    if (write.anchor !== undefined) attributes['picr.anchor'] = write.anchor;
+    if (write.severity !== undefined) attributes['picr.severity'] = write.severity;
+    if (write.file !== undefined) attributes['picr.file'] = write.file;
+    if (write.line !== undefined) attributes['picr.line'] = write.line;
+    if (write.endLine !== undefined) attributes['picr.end_line'] = write.endLine;
+    const at = write.atMs ?? startMs + 1_000;
+    return {
+      traceId,
+      spanId: hexId(16),
+      parentSpanId: rootId,
+      name: WRITE_SPAN[write.action],
+      startMs: at,
+      endMs: at + 200,
+      attributes,
+    };
+  });
   return {
     traceId,
-    root: { traceId, spanId: rootId, name: 'picr.publish', startMs: 0, endMs: 5_000 },
+    root: {
+      traceId,
+      spanId: rootId,
+      name: 'picr.publish',
+      startMs,
+      endMs: startMs + 5_000,
+      attributes: {
+        'picr.source.host': 'gitlab',
+        'picr.source.projectId': options.projectId ?? '10',
+        'picr.source.mergeRequestIid': options.mrIid ?? '66',
+      },
+      ...(options.review === undefined ? {} : { links: [options.review] }),
+    },
     others: [
       {
         traceId,
         spanId: hexId(16),
         parentSpanId: rootId,
         name: 'picr.host_request',
+        startMs,
         attributes: { 'http.request.method': 'GET', 'url.path': '/api/v4/projects/10/merge_requests/66' },
+      },
+    ],
+    statusComment: {
+      traceId,
+      spanId: hexId(16),
+      parentSpanId: rootId,
+      name: 'picr.publish.status_comment',
+      startMs: startMs + 4_000,
+      attributes: { 'picr.action': 'update' },
+    },
+    writes,
+  };
+}
+
+type FixtureEvent = NonNullable<FixtureSpan['events']>[number];
+
+/** The spans of a review run with the outcome events of pi-code-review
+ * `trace-finding-outcomes`: the root (`picr.discussion.state`, `picr.finding`)
+ * and the steps `discussion_judgment`, `verification`, and `verify_agent`.
+ * Each event without `atMs` gets the start time of its span. */
+export function outcomeReviewTrace(
+  traceId = hexId(32),
+  options: {
+    projectId?: string;
+    mrIid?: string;
+    startMs?: number;
+    root?: FixtureEvent[];
+    discussionJudgment?: FixtureEvent[];
+    verification?: FixtureEvent[];
+    verifyAgent?: FixtureEvent[];
+  } = {},
+): { traceId: string; rootSpanId: string; spans: FixtureSpan[] } {
+  const rootId = hexId(16);
+  const startMs = options.startMs ?? 0;
+  const step = (name: string, events: FixtureEvent[] | undefined, at: number): FixtureSpan => ({
+    traceId,
+    spanId: hexId(16),
+    parentSpanId: rootId,
+    name: `picr.step.${name}`,
+    startMs: startMs + at,
+    endMs: startMs + at + 5_000,
+    attributes: { 'picr.step': name },
+    events,
+  });
+  return {
+    traceId,
+    rootSpanId: rootId,
+    spans: [
+      step('discussion_judgment', options.discussionJudgment, 1_000),
+      step('verification', options.verification, 10_000),
+      step('verify_agent', options.verifyAgent, 20_000),
+      {
+        traceId,
+        spanId: rootId,
+        name: 'picr.review',
+        startMs,
+        endMs: startMs + 30_000,
+        attributes: {
+          'picr.model': 'nemotron-3-ultra-550b-a55b',
+          'picr.source.host': 'gitlab',
+          'picr.source.projectId': options.projectId ?? '10',
+          'picr.source.mergeRequestIid': options.mrIid ?? '66',
+          'picr.snapshot.headSha': '4eb7381ff8f0f451c6cba66274777b53000a3a51',
+          'picr.result.findings': (options.root ?? []).filter((event) => event.name === 'picr.finding').length,
+        },
+        events: options.root,
       },
     ],
   };

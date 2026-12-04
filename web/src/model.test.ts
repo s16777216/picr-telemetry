@@ -12,7 +12,12 @@ import {
   routeHash,
   timeScale,
   visibleRows,
+  countByStatus,
+  describeItem,
+  type Attrs,
   type Span,
+  type Track,
+  type TrackItem,
 } from './model.ts';
 
 const BASE_NS = 1_795_766_400_000n * 1_000_000n;
@@ -94,10 +99,42 @@ test('the hash routes round-trip', () => {
     { page: 'runs' },
     { page: 'run', traceId },
     { page: 'agent', traceId, spanId: 'b'.repeat(16) },
+    { page: 'mr', projectId: '10', mrIid: '66' },
+    { page: 'mr', projectId: 'group/my-project', mrIid: '7' },
   ] as const) {
     assert.deepEqual(parseRoute(routeHash(route)), route);
   }
+  assert.equal(routeHash({ page: 'mr', projectId: '10', mrIid: '66' }), '#mr-10-66');
   assert.deepEqual(parseRoute('#settings'), { page: 'runs' });
+  assert.deepEqual(parseRoute('#mr-%E0-1'), { page: 'runs' });
+});
+
+test('describeItem and countByStatus give the labels and the counts of the merge request page', () => {
+  const item = (name: string, attrs: Attrs, status?: string): TrackItem => ({
+    source: 'review',
+    name,
+    traceId: 'a'.repeat(32),
+    timeMs: 0,
+    attrs,
+    ...(status === undefined ? {} : { status }),
+  });
+  assert.deepEqual(describeItem(item('picr.discussion.state', { 'picr.resolved': true, 'picr.person_notes': 2 })), {
+    kind: 'discussion 狀態',
+    result: '已 resolve，人的留言 2 則',
+  });
+  assert.equal(
+    describeItem(item('picr.verify_agent.finding', { 'picr.decision': 'keep', 'picr.relates_to': 'd1' })).result,
+    'keep → d1',
+  );
+  assert.equal(describeItem(item('picr.publish.resolve', {}, 'error')).result, '失敗');
+  const track = (status: Track['status']) => ({ status }) as Track;
+  assert.deepEqual(countByStatus([track('open'), track('open'), track('fixed')]), {
+    open: 2,
+    not_published: 0,
+    resolved_by_person: 0,
+    fixed: 1,
+    dropped: 0,
+  });
 });
 
 test('formatDuration gives a short duration for people', () => {
