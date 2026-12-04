@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BASE_MS, reviewTrace, traceRequest } from '../testing/fixtures.ts';
+import { BASE_MS, publishTrace, reviewTrace, traceRequest } from '../testing/fixtures.ts';
 import { nanosToMs, ParseError, parseTraceRequest } from './parse.ts';
 
 test('a fixture request has the OTLP shape and parses', () => {
@@ -8,6 +8,16 @@ test('a fixture request has the OTLP shape and parses', () => {
   const request = JSON.parse(JSON.stringify(traceRequest([root, ...others])));
   assert.ok(Array.isArray(request.resourceSpans[0].scopeSpans[0].spans));
   assert.equal(parseTraceRequest(request).length, 6);
+});
+
+test('a span keeps its valid links and skips a link with a bad ID', () => {
+  const review = { traceId: 'ABCDEF0123456789ABCDEF0123456789', spanId: '0123456789ABCDEF' };
+  const { root } = publishTrace(undefined, { review });
+  const request = JSON.parse(JSON.stringify(traceRequest([root])));
+  request.resourceSpans[0].scopeSpans[0].spans[0].links.push({ traceId: 'bad', spanId: '0123456789abcdef' });
+  const [span] = parseTraceRequest(request);
+  assert.deepEqual(span!.links, [{ traceId: review.traceId.toLowerCase(), spanId: review.spanId.toLowerCase() }]);
+  assert.deepEqual(parseTraceRequest(traceRequest(reviewTrace().others))[0]!.links, []);
 });
 
 test('each attribute value type converts to a plain value', () => {

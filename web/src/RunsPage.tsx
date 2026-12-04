@@ -158,7 +158,20 @@ export function RunsPage() {
                   </a>
                 </td>
                 <td>{run.projectId ?? '–'}</td>
-                <td>{run.mrIid === null ? '–' : `!${run.mrIid}`}</td>
+                <td>
+                  {run.mrIid === null || run.projectId === null ? (
+                    (run.mrIid ?? '–')
+                  ) : (
+                    // The link opens the merge request page and not the run.
+                    <a
+                      href={routeHash({ page: 'mr', projectId: run.projectId, mrIid: run.mrIid })}
+                      onClick={(event) => event.stopPropagation()}
+                      title="這個 MR 的 finding 結果"
+                    >
+                      !{run.mrIid}
+                    </a>
+                  )}
+                </td>
                 <td className="model">{run.model ?? '–'}</td>
                 <td className="num">{run.findings ?? '–'}</td>
                 <td className="num">{run.inputTokens.toLocaleString('en-US')}</td>

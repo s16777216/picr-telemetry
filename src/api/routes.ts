@@ -1,6 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import type { Db } from '../db/database.ts';
-import { readText } from '../db/texts.ts';
+import { readText, type Attrs } from '../db/texts.ts';
+import { nanosToMs } from '../ingest/parse.ts';
+import { joinOutcomes, OUTCOME_EVENTS, type OutcomeEvent, type PublishWrite } from './outcomes.ts';
 
 // The read API (`add-review-trace-server` design, Decision 6). It never writes.
 
@@ -153,6 +155,84 @@ export function registerApi(app: FastifyInstance, db: Db): void {
         attrs: JSON.parse(span.attrs),
         events: eventsBySpan.get(span.span_id) ?? [],
       })),
+    };
+  });
+
+  // `join-finding-outcomes` design, Decision 3: the join runs at each request.
+  app.get('/api/outcomes', async (request, reply) => {
+    const query = request.query as Record<string, unknown>;
+    const project = text(query.project);
+    const mr = text(query.mr);
+    if (project === undefined || mr === undefined) {
+      return reply.code(400).send({ message: 'The parameters "project" and "mr" are required.' });
+    }
+    const runs = db
+      .prepare('SELECT * FROM runs WHERE project_id = ? AND mr_iid = ? ORDER BY started_at, trace_id')
+      .all(project, mr) as RunRow[];
+    const eventQuery = db.prepare(
+      `SELECT name, time_ns, attrs FROM events
+       WHERE trace_id = ? AND name IN (${OUTCOME_EVENTS.map(() => '?').join(', ')})`,
+    );
+    const events: OutcomeEvent[] = runs.flatMap((run) =>
+      (eventQuery.all(run.trace_id, ...OUTCOME_EVENTS) as { name: string; time_ns: string; attrs: string }[]).map(
+        (row) => ({
+          traceId: run.trace_id,
+          name: row.name,
+          timeMs: nanosToMs(row.time_ns),
+          attrs: JSON.parse(row.attrs) as Attrs,
+        }),
+      ),
+    );
+    const publishRuns = db
+      .prepare(
+        `SELECT trace_id, review_trace_id, started_at, ended_at, status FROM publish_runs
+         WHERE project_id = ? AND mr_iid = ? ORDER BY started_at, trace_id`,
+      )
+      .all(project, mr) as {
+      trace_id: string;
+      review_trace_id: string | null;
+      started_at: number | null;
+      ended_at: number | null;
+      status: string | null;
+    }[];
+    const writeQuery = db.prepare('SELECT * FROM publish_writes WHERE trace_id = ?');
+    const writes: PublishWrite[] = publishRuns.flatMap((run) =>
+      (
+        writeQuery.all(run.trace_id) as {
+          trace_id: string;
+          action: string;
+          time_ms: number;
+          status: string;
+          discussion_id: string | null;
+          anchor: string | null;
+          severity: string | null;
+          file: string | null;
+          line: number | null;
+          end_line: number | null;
+        }[]
+      ).map((row) => ({
+        traceId: row.trace_id,
+        action: row.action,
+        timeMs: row.time_ms,
+        status: row.status,
+        discussionId: row.discussion_id,
+        anchor: row.anchor,
+        severity: row.severity,
+        file: row.file,
+        line: row.line,
+        endLine: row.end_line,
+      })),
+    );
+    return {
+      runs: runs.map(toView),
+      publishRuns: publishRuns.map((run) => ({
+        traceId: run.trace_id,
+        reviewTraceId: run.review_trace_id,
+        startedAt: run.started_at,
+        endedAt: run.ended_at,
+        status: run.status,
+      })),
+      ...joinOutcomes(events, writes),
     };
   });
 

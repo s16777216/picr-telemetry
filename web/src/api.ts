@@ -1,4 +1,4 @@
-import type { Run, Span } from './model.ts';
+import type { Outcomes, Run, Span } from './model.ts';
 
 // The client of the read API. The UI reads nothing else.
 
@@ -30,6 +30,11 @@ export function getRun(traceId: string): Promise<Run> {
 
 export async function getSpans(traceId: string): Promise<Span[]> {
   return (await getJson<{ spans: Span[] }>(`/api/runs/${traceId}/spans`)).spans;
+}
+
+export function getOutcomes(projectId: string, mrIid: string): Promise<Outcomes> {
+  const params = new URLSearchParams({ project: projectId, mr: mrIid });
+  return getJson<Outcomes>(`/api/outcomes?${params}`);
 }
 
 export async function getText(id: number): Promise<string> {

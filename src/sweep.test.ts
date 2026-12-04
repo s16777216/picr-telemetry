@@ -66,13 +66,16 @@ test('a run inside the retention period is kept', () => {
   assert.equal(count(db, 'spans', traceId), 6);
 });
 
-test('an ignored trace ID older than one day is deleted', () => {
+test('a publish record older than the retention period is deleted with its writes', () => {
   const db = openDatabase(':memory:');
-  const { traceId, root } = publishTrace();
-  storeAt(db, traceRequest([root]), T0);
-  assert.equal(count(db, 'ignored_traces', traceId), 1);
-  deleteOldData(db, T0 + 12 * 60 * MINUTE, 90);
-  assert.equal(count(db, 'ignored_traces', traceId), 1);
-  deleteOldData(db, T0 + DAY + MINUTE, 90);
-  assert.equal(count(db, 'ignored_traces', traceId), 0);
+  const { traceId, root, writes } = publishTrace(undefined, {
+    writes: [{ action: 'create', anchor: '0123456789abcdef' }],
+  });
+  storeAt(db, traceRequest([...writes, root]), T0);
+  deleteOldData(db, T0 + 89 * DAY, 90);
+  assert.equal(count(db, 'publish_runs', traceId), 1);
+  assert.equal(count(db, 'publish_writes', traceId), 1);
+  deleteOldData(db, T0 + 91 * DAY, 90);
+  assert.equal(count(db, 'publish_runs', traceId), 0);
+  assert.equal(count(db, 'publish_writes', traceId), 0);
 });

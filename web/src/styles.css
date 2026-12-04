@@ -568,3 +568,64 @@ section > .text-block {
 .is-retried .bar {
   background: var(--warn);
 }
+
+/* The merge request page (`join-finding-outcomes`). */
+.status-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 16px 0 12px;
+}
+.badge-track-open {
+  color: var(--warn);
+  background: var(--warn-soft);
+}
+.badge-track-not_published,
+.badge-track-dropped {
+  color: var(--muted);
+  background: var(--code-bg);
+}
+.badge-track-resolved_by_person {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.badge-track-fixed {
+  color: var(--ok);
+  background: var(--ok-soft);
+}
+table.tracks td.mono {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+table.tracks td.track-summary {
+  white-space: normal;
+  min-width: 260px;
+  max-width: 520px;
+}
+table.tracks tr.track-detail {
+  cursor: default;
+}
+table.tracks tr.track-detail:hover {
+  background: transparent;
+}
+table.tracks tr.track-detail td {
+  white-space: normal;
+  background: var(--bg);
+}
+.item-list {
+  margin: 8px 0 0;
+  padding-left: 20px;
+}
+.item-list li {
+  margin-bottom: 10px;
+}
+.item-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: baseline;
+}
+.item-result {
+  font-family: var(--mono);
+  font-size: 12px;
+}

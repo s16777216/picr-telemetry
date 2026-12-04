@@ -2,13 +2,21 @@ import type { Db } from '../db/database.ts';
 import { deleteSpanTexts, storeLongTexts, type Attrs } from '../db/texts.ts';
 import { nanosToMs, type ParsedSpan } from './parse.ts';
 
-// Writes parsed spans in one transaction, drops the traces of `publish`, and
-// keeps the run record of each review (`add-review-trace-server` design,
-// Decision 3).
+// Writes parsed spans in one transaction, keeps only the discussion writes of
+// `publish` (`join-finding-outcomes` design, Decisions 1 and 2), and keeps the
+// run record of each review (`add-review-trace-server` design, Decision 3).
 
 const REVIEW_ROOT = 'picr.review';
 const PUBLISH_ROOT = 'picr.publish';
+const PUBLISH_PREFIX = 'picr.publish.';
 const MODEL_REQUEST = 'picr.model_request';
+/** The spans of `publish` that are kept, with their action. */
+const WRITE_ACTIONS: Readonly<Record<string, string>> = {
+  'picr.publish.create_discussion': 'create',
+  'picr.publish.reply': 'reply',
+  'picr.publish.resolve': 'resolve',
+  'picr.publish.reopen': 'reopen',
+};
 
 function num(attrs: Attrs | undefined, key: string): number {
   const value = attrs?.[key];
@@ -18,6 +26,16 @@ function num(attrs: Attrs | undefined, key: string): number {
 function str(attrs: Attrs, key: string): string | null {
   const value = attrs[key];
   return typeof value === 'string' ? value : typeof value === 'number' ? String(value) : null;
+}
+
+function int(attrs: Attrs, key: string): number | null {
+  const value = attrs[key];
+  return typeof value === 'number' && Number.isInteger(value) ? value : null;
+}
+
+/** Only `publish` uses these span names (design, Decision 2). */
+function isPublishSpan(span: ParsedSpan): boolean {
+  return (span.parentId === null && span.name === PUBLISH_ROOT) || span.name.startsWith(PUBLISH_PREFIX);
 }
 
 /** Deletes everything that the service holds for one trace. */
@@ -37,8 +55,17 @@ export function storeSpans(db: Db, spans: readonly ParsedSpan[], now: number): v
     byTrace.set(span.traceId, group);
   }
 
-  const isIgnored = db.prepare('SELECT 1 FROM ignored_traces WHERE trace_id = ?');
-  const ignore = db.prepare('INSERT OR REPLACE INTO ignored_traces (trace_id, ignored_at) VALUES (?, ?)');
+  const isPublish = db.prepare('SELECT 1 FROM publish_runs WHERE trace_id = ?');
+  const addPublish = db.prepare('INSERT INTO publish_runs (trace_id, last_seen_at) VALUES (?, ?)');
+  const touchPublish = db.prepare('UPDATE publish_runs SET last_seen_at = ? WHERE trace_id = ?');
+  const finishPublish = db.prepare(`
+    UPDATE publish_runs SET project_id = @projectId, mr_iid = @mrIid, review_trace_id = @reviewTraceId,
+      started_at = @startMs, ended_at = @endMs, status = @status
+    WHERE trace_id = @traceId`);
+  const upsertWrite = db.prepare(`
+    INSERT OR REPLACE INTO publish_writes
+      (trace_id, span_id, action, time_ms, status, discussion_id, anchor, severity, file, line, end_line)
+    VALUES (@traceId, @spanId, @action, @timeMs, @status, @discussionId, @anchor, @severity, @file, @line, @endLine)`);
   const oldSpan = db.prepare('SELECT name, attrs FROM spans WHERE trace_id = ? AND span_id = ?');
   const deleteEvents = db.prepare('DELETE FROM events WHERE trace_id = ? AND span_id = ?');
   const upsertSpan = db.prepare(`
@@ -69,11 +96,45 @@ export function storeSpans(db: Db, spans: readonly ParsedSpan[], now: number): v
 
   db.transaction(() => {
     for (const [traceId, group] of byTrace) {
-      if (isIgnored.get(traceId) !== undefined) continue;
-      // The traces of `publish` are not kept (spec "Drop the traces of publish runs").
-      if (group.some((span) => span.parentId === null && span.name === PUBLISH_ROOT)) {
-        deleteTrace(db, traceId);
-        ignore.run(traceId, now);
+      // A `publish` trace keeps only its record and its discussion writes
+      // (spec "Keep the discussion writes of publish runs").
+      const known = isPublish.get(traceId) !== undefined;
+      if (known || group.some(isPublishSpan)) {
+        if (known) {
+          touchPublish.run(now, traceId);
+        } else {
+          // A host request of this trace that arrived first was stored as a review span.
+          deleteTrace(db, traceId);
+          addPublish.run(traceId, now);
+        }
+        for (const span of group) {
+          const action = WRITE_ACTIONS[span.name];
+          if (action !== undefined) {
+            upsertWrite.run({
+              traceId,
+              spanId: span.spanId,
+              action,
+              timeMs: nanosToMs(span.startNs),
+              status: span.status,
+              discussionId: str(span.attrs, 'picr.discussion_id'),
+              anchor: str(span.attrs, 'picr.anchor'),
+              severity: str(span.attrs, 'picr.severity'),
+              file: str(span.attrs, 'picr.file'),
+              line: int(span.attrs, 'picr.line'),
+              endLine: int(span.attrs, 'picr.end_line'),
+            });
+          } else if (span.parentId === null && span.name === PUBLISH_ROOT) {
+            finishPublish.run({
+              traceId,
+              projectId: str(span.attrs, 'picr.source.projectId'),
+              mrIid: str(span.attrs, 'picr.source.mergeRequestIid'),
+              reviewTraceId: span.links[0]?.traceId ?? null,
+              startMs: nanosToMs(span.startNs),
+              endMs: nanosToMs(span.endNs),
+              status: span.status,
+            });
+          }
+        }
         continue;
       }
       touchRun.run({ traceId, startMs: Math.min(...group.map((span) => nanosToMs(span.startNs))), now });

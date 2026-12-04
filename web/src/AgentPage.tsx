@@ -168,7 +168,7 @@ function ToolEntry({ span }: { span: Span }) {
 /** A text attribute: shown at once when it is short, loaded from the API when
  * the person opens it when it is a long-text reference. A text that the client
  * cut shows its full length. */
-function TextBlock({
+export function TextBlock({
   title,
   attrs,
   name,

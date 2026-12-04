@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Receives the OpenTelemetry traces of pi-code-review review runs, stores them in SQLite, and shows them to the team in a web UI.
+Receives the OpenTelemetry traces of pi-code-review `review` and `publish` runs, stores them in SQLite, and shows the runs and the finding outcomes of each merge request to the team in a web UI.
 
 ## Contents
 

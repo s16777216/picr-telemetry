@@ -224,18 +224,134 @@ export function formatDuration(ms: number | null): string {
 
 /** The pages of the UI and their hash addresses. */
 export type Route =
-  { page: 'runs' } | { page: 'run'; traceId: string } | { page: 'agent'; traceId: string; spanId: string };
+  | { page: 'runs' }
+  | { page: 'run'; traceId: string }
+  | { page: 'agent'; traceId: string; spanId: string }
+  | { page: 'mr'; projectId: string; mrIid: string };
 
 export function parseRoute(hash: string): Route {
   const run = /^#run-([0-9a-f]{32})$/.exec(hash);
   if (run) return { page: 'run', traceId: run[1]! };
   const agent = /^#agent-([0-9a-f]{32})-([0-9a-f]{16})$/.exec(hash);
   if (agent) return { page: 'agent', traceId: agent[1]!, spanId: agent[2]! };
+  // The IID has no `-`, so the last `-` splits a project ID that has one.
+  const mr = /^#mr-(.+)-([^-]+)$/.exec(hash);
+  if (mr) {
+    try {
+      return { page: 'mr', projectId: decodeURIComponent(mr[1]!), mrIid: decodeURIComponent(mr[2]!) };
+    } catch {
+      return { page: 'runs' };
+    }
+  }
   return { page: 'runs' };
 }
 
 export function routeHash(route: Route): string {
   if (route.page === 'run') return `#run-${route.traceId}`;
   if (route.page === 'agent') return `#agent-${route.traceId}-${route.spanId}`;
+  if (route.page === 'mr') return `#mr-${encodeURIComponent(route.projectId)}-${encodeURIComponent(route.mrIid)}`;
   return '#runs';
+}
+
+// The finding outcomes of a merge request, as `GET /api/outcomes` gives them
+// (`join-finding-outcomes` design, Decisions 4 and 5).
+
+export type TrackStatus = 'fixed' | 'resolved_by_person' | 'open' | 'not_published' | 'dropped';
+
+export const TRACK_STATUSES: readonly TrackStatus[] = [
+  'open',
+  'not_published',
+  'resolved_by_person',
+  'fixed',
+  'dropped',
+];
+
+export const TRACK_STATUS_LABELS: Record<TrackStatus, string> = {
+  open: '未解決',
+  not_published: '未發布',
+  resolved_by_person: '由人 resolve',
+  fixed: '已修正',
+  dropped: '已丟棄',
+};
+
+export interface TrackItem {
+  source: 'review' | 'publish';
+  name: string;
+  traceId: string;
+  timeMs: number;
+  status?: string;
+  attrs: Attrs;
+}
+
+export interface Track {
+  anchor: string;
+  status: TrackStatus;
+  file: string | null;
+  line: number | null;
+  endLine: number | null;
+  severity: string | null;
+  summaries: AttrValue[];
+  discussionIds: string[];
+  personNotes: number | null;
+  items: TrackItem[];
+}
+
+export interface PublishRun {
+  traceId: string;
+  reviewTraceId: string | null;
+  startedAt: number | null;
+  endedAt: number | null;
+  status: string | null;
+}
+
+export interface Outcomes {
+  runs: Run[];
+  publishRuns: PublishRun[];
+  tracks: Track[];
+  unmatched: TrackItem[];
+}
+
+/** The number of tracks of each status, with 0 for a status with none. */
+export function countByStatus(tracks: readonly Track[]): Record<TrackStatus, number> {
+  const counts = Object.fromEntries(TRACK_STATUSES.map((status) => [status, 0])) as Record<TrackStatus, number>;
+  for (const track of tracks) counts[track.status] += 1;
+  return counts;
+}
+
+const ITEM_LABELS: Record<string, string> = {
+  'picr.discussion.state': 'discussion 狀態',
+  'picr.finding': 'finding',
+  'picr.finding.verdict': '驗證',
+  'picr.discussion.judgment': 'discussion 判斷',
+  'picr.verify_agent.finding': 'verify agent（finding）',
+  'picr.verify_agent.declaration': 'verify agent（discussion）',
+  'picr.publish.create_discussion': '發布：建立 discussion',
+  'picr.publish.reply': '發布：回覆',
+  'picr.publish.resolve': '發布：resolve',
+  'picr.publish.reopen': '發布：reopen',
+};
+
+/** The kind of an item and its verdict, judgment, decision, or state, for people. */
+export function describeItem(item: TrackItem): { kind: string; result: string } {
+  const kind = ITEM_LABELS[item.name] ?? item.name;
+  const attrs = item.attrs;
+  const pick = (key: string) => (typeof attrs[key] === 'string' ? (attrs[key] as string) : '');
+  let result = '';
+  if (item.name === 'picr.discussion.state') {
+    const notes = typeof attrs['picr.person_notes'] === 'number' ? attrs['picr.person_notes'] : 0;
+    result = `${attrs['picr.resolved'] === true ? '已 resolve' : '未 resolve'}，人的留言 ${notes} 則`;
+  } else if (item.name === 'picr.finding') {
+    result = [pick('picr.severity'), pick('picr.confidence')].filter((part) => part !== '').join(' / ');
+  } else if (item.name === 'picr.finding.verdict') {
+    result = pick('picr.verdict');
+  } else if (item.name === 'picr.discussion.judgment') {
+    result = pick('picr.judgment');
+  } else if (item.name.startsWith('picr.verify_agent.')) {
+    const relates = pick('picr.relates_to');
+    result = relates === '' ? pick('picr.decision') : `${pick('picr.decision')} → ${relates}`;
+  } else if (item.name === 'picr.publish.create_discussion') {
+    result = pick('picr.severity');
+  }
+  if (item.status === 'error') result = result === '' ? '失敗' : `${result}（失敗）`;
+  return { kind, result };
 }
