@@ -32,7 +32,7 @@ Alternative: record the slot in `pi-code-review`. It gives exact numbers but nee
 
 ### Decision 3: The wait is the start of the agent run minus the start of its step
 
-The span of a step starts when the step starts. All agent runs of the step are queued at that time. The wait of a run is its own start minus the step start. This is exact for the steps where all runs queue at once, and it is a good estimate for the rest. The pale part of the bar shows it.
+The span of a step starts when the step starts. All agent runs of the step are queued at that time. The wait of a run is its own start minus the step start. This is exact for the steps where all runs queue at once, and it is a good estimate for the rest. The queue area above the lanes shows it as striped bars, one row for each run that waits at the same time. A pale part inside the lane would cover the bar of another run on the same lane.
 
 ### Decision 4: The state at a time is a pure function of the time
 

@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Show the orchestration of a run
-The run page SHALL link to the orchestration view of the run. The orchestration view SHALL have its own address. The view SHALL show each `picr.agent_run` span as a bar on a lane, on the same time scale as the run timeline. The view SHALL put the agent runs in as few lanes as possible so that no two bars on one lane overlap in time. The view SHALL show the number of lanes as the highest number of agent runs that ran at the same time. For each agent run, the view SHALL show a pale part of its bar from the start of its parent step to its own start, as the time that it waited. Each bar SHALL show the kind and the review focus or the file, and SHALL mark the retried and failed runs as the run timeline does. A person SHALL be able to open the agent run page from a bar. The view SHALL say that the lanes are derived from the times and are not recorded.
+The run page SHALL link to the orchestration view of the run. The orchestration view SHALL have its own address. The view SHALL show each `picr.agent_run` span as a bar on a lane, on the same time scale as the run timeline. The view SHALL put the agent runs in as few lanes as possible so that no two bars on one lane overlap in time. The view SHALL show the number of lanes as the highest number of agent runs that ran at the same time. The view SHALL show a queue area above the lanes. For each agent run that waited, the queue area SHALL show a striped bar from the start of its parent step to its own start, with the kind and the review focus or the file. The queue area SHALL put the bars in as few rows as possible so that no two bars on one row overlap in time, and so the number of rows shows the number of agent runs that waited at the same time. Each bar SHALL show the kind and the review focus or the file, and SHALL mark the retried and failed runs as the run timeline does. A person SHALL be able to open the agent run page from a bar. The view SHALL say that the lanes are derived from the times and are not recorded.
 
 #### Scenario: Three agents in parallel
 - **WHEN** a run has 3 agent runs that overlap in time and a fourth agent run that starts after the first one ends
@@ -9,7 +9,11 @@ The run page SHALL link to the orchestration view of the run. The orchestration 
 
 #### Scenario: An agent run that waited
 - **WHEN** an agent run starts 40 seconds after the start of its step
-- **THEN** the bar of that agent run has a pale part of 40 seconds before its solid part
+- **THEN** the queue area shows a striped bar of 40 seconds for that agent run, and its bar on a lane starts at the end of the striped bar
+
+#### Scenario: Four agent runs wait at the same time
+- **WHEN** 4 agent runs of one step wait together for 30 seconds
+- **THEN** the queue area shows 4 rows, one striped bar in each row
 
 #### Scenario: Open an agent run from a bar
 - **WHEN** a person selects the bar of an agent run

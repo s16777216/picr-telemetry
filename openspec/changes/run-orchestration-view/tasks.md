@@ -17,7 +17,7 @@
 
 ## 3. Page
 
-- [ ] 3.1 Create `web/src/OrchestrationPage.tsx`: the lanes with the bars, the pale wait part, the labels, and the links to the agent run page.
+- [ ] 3.1 Create `web/src/OrchestrationPage.tsx`: the lanes with the bars, the queue area with the striped wait bars, the labels, and the links to the agent run page.
 - [ ] 3.2 Add the playback controls (play, pause, speed 1, 5, 10, 30, scrub bar), the cursor, and the panel for the running agents and their latest tool calls.
 - [ ] 3.3 Add the event list up to the cursor, and the finding journey table with the rows that open to the full reasons.
 - [ ] 3.4 Show "not recorded" in the columns for the proposing agent and the deduplication, and the note that the lanes are derived.
