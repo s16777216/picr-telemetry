@@ -73,6 +73,7 @@ function RunSummary({ run, spans }: { run: Run; spans: Span[] }) {
       <div className="summary-title">
         <h1>review {run.mrIid === null ? '' : `!${run.mrIid}`}</h1>
         <StateBadge state={run.state} />
+        <a href={routeHash({ page: 'orchestration', traceId: run.traceId })}>編排檢視</a>
         {run.projectId !== null && run.mrIid !== null && (
           <a href={routeHash({ page: 'mr', projectId: run.projectId, mrIid: run.mrIid })}>這個 MR 的 finding 結果</a>
         )}

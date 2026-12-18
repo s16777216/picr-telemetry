@@ -226,12 +226,15 @@ export function formatDuration(ms: number | null): string {
 export type Route =
   | { page: 'runs' }
   | { page: 'run'; traceId: string }
+  | { page: 'orchestration'; traceId: string }
   | { page: 'agent'; traceId: string; spanId: string }
   | { page: 'mr'; projectId: string; mrIid: string };
 
 export function parseRoute(hash: string): Route {
   const run = /^#run-([0-9a-f]{32})$/.exec(hash);
   if (run) return { page: 'run', traceId: run[1]! };
+  const orchestration = /^#orch-([0-9a-f]{32})$/.exec(hash);
+  if (orchestration) return { page: 'orchestration', traceId: orchestration[1]! };
   const agent = /^#agent-([0-9a-f]{32})-([0-9a-f]{16})$/.exec(hash);
   if (agent) return { page: 'agent', traceId: agent[1]!, spanId: agent[2]! };
   // The IID has no `-`, so the last `-` splits a project ID that has one.
@@ -248,6 +251,7 @@ export function parseRoute(hash: string): Route {
 
 export function routeHash(route: Route): string {
   if (route.page === 'run') return `#run-${route.traceId}`;
+  if (route.page === 'orchestration') return `#orch-${route.traceId}`;
   if (route.page === 'agent') return `#agent-${route.traceId}-${route.spanId}`;
   if (route.page === 'mr') return `#mr-${encodeURIComponent(route.projectId)}-${encodeURIComponent(route.mrIid)}`;
   return '#runs';
