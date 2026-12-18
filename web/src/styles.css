@@ -629,3 +629,253 @@ table.tracks tr.track-detail td {
   font-family: var(--mono);
   font-size: 12px;
 }
+
+/* The orchestration view: lanes, queue, playback, and the finding journey. The five kinds use
+   the validated categorical slots; the labels sit inside the bars, so color is never alone. */
+:root {
+  --kind-review: #257de0;
+  --kind-discussion_judgment: #00b894;
+  --kind-deduplication: #6a4ce2;
+  --kind-verification: #d28e05;
+  --kind-verify_agent: #008a17;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --kind-review: #338ced;
+    --kind-discussion_judgment: #00a888;
+    --kind-deduplication: #9887ef;
+    --kind-verification: #d28e05;
+    --kind-verify_agent: #0aac23;
+  }
+}
+.orch-title {
+  margin: 4px 0 12px;
+  font-size: 20px;
+}
+.orch-controls {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.orch-seek {
+  flex: 1;
+}
+.orch-clock {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.btn {
+  background: var(--surface);
+  color: var(--fg);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 4px 14px;
+  font: inherit;
+  cursor: pointer;
+}
+.orch-steps span {
+  margin-right: 14px;
+}
+.step-todo {
+  color: var(--muted);
+  opacity: 0.6;
+}
+.step-now {
+  font-weight: 700;
+  text-decoration: underline;
+}
+.step-done {
+  color: var(--muted);
+}
+.orch-panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+}
+.orch-panel h2 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.orch-legend {
+  display: flex;
+  gap: 14px;
+  margin-bottom: 8px;
+  font-size: 12px;
+}
+.dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  margin-right: 5px;
+  background: var(--c, var(--muted));
+}
+.kind-review {
+  --c: var(--kind-review);
+}
+.kind-discussion_judgment {
+  --c: var(--kind-discussion_judgment);
+}
+.kind-deduplication {
+  --c: var(--kind-deduplication);
+}
+.kind-verification {
+  --c: var(--kind-verification);
+}
+.kind-verify_agent {
+  --c: var(--kind-verify_agent);
+}
+.orch-lanes-wrap {
+  padding-left: 58px;
+}
+.orch-lanes {
+  position: relative;
+}
+.lane {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 34px;
+  border-top: 1px solid var(--line);
+}
+.lane-name {
+  position: absolute;
+  left: -58px;
+  top: 9px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.axis-tick {
+  position: absolute;
+  font-size: 10px;
+  color: var(--muted);
+  transform: translateX(-50%);
+}
+.agent-bar {
+  position: absolute;
+  height: 26px;
+  min-width: 3px;
+  border: 1px solid var(--c);
+  border-radius: 4px;
+  overflow: hidden;
+  background: linear-gradient(90deg, var(--c) var(--fill, 0%), transparent var(--fill, 0%));
+  opacity: 0.45;
+  color: var(--fg);
+  text-decoration: none;
+}
+.agent-bar.run,
+.agent-bar.done {
+  opacity: 1;
+}
+.agent-bar span {
+  position: absolute;
+  left: 5px;
+  top: 4px;
+  font-size: 11px;
+  white-space: nowrap;
+  color: #fff;
+  text-shadow: 0 0 3px #000;
+}
+.agent-bar.retried {
+  border-style: dashed;
+}
+.agent-bar.failed {
+  border-color: var(--err);
+  border-width: 2px;
+}
+.wait-bar {
+  position: absolute;
+  height: 14px;
+  border-radius: 2px;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 10px;
+  line-height: 14px;
+  padding-left: 4px;
+  color: var(--fg);
+  background: repeating-linear-gradient(45deg, var(--line) 0 3px, transparent 3px 6px);
+  opacity: 0;
+}
+.wait-bar.on {
+  opacity: 0.9;
+}
+.orch-cursor {
+  position: absolute;
+  top: 0;
+  width: 2px;
+  background: var(--fg);
+  opacity: 0.8;
+  pointer-events: none;
+}
+.orch-grid {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: 12px;
+  align-items: start;
+}
+.orch-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.orch-list li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 2px 0;
+}
+.orch-feed li {
+  font-size: 12px;
+}
+.orch-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.orch-table th,
+.orch-table td {
+  text-align: left;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+.orch-table th small {
+  display: block;
+  font-weight: 400;
+  color: var(--muted);
+}
+.orch-row {
+  cursor: pointer;
+}
+.orch-row.gone td {
+  opacity: 0.55;
+}
+.orch-detail td {
+  white-space: pre-wrap;
+  background: var(--code-bg);
+}
+.nowrap {
+  white-space: nowrap;
+}
+.pill {
+  display: inline-block;
+  padding: 0 7px;
+  border-radius: 9px;
+  border: 1px solid currentColor;
+  font-size: 11px;
+}
+.pill-ok {
+  color: var(--ok);
+}
+.pill-bad {
+  color: var(--err);
+}
+.pill-mid {
+  color: var(--warn);
+}
+.pill-sev {
+  color: var(--err);
+}

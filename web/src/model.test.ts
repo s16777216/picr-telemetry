@@ -98,6 +98,7 @@ test('the hash routes round-trip', () => {
   for (const route of [
     { page: 'runs' },
     { page: 'run', traceId },
+    { page: 'orchestration', traceId },
     { page: 'agent', traceId, spanId: 'b'.repeat(16) },
     { page: 'mr', projectId: '10', mrIid: '66' },
     { page: 'mr', projectId: 'group/my-project', mrIid: '7' },

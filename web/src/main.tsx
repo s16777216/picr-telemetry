@@ -2,12 +2,13 @@ import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AgentPage } from './AgentPage.tsx';
 import { MergeRequestPage } from './MergeRequestPage.tsx';
+import { OrchestrationPage } from './OrchestrationPage.tsx';
 import { parseRoute, type Route } from './model.ts';
 import { RunPage } from './RunPage.tsx';
 import { RunsPage } from './RunsPage.tsx';
 import './styles.css';
 
-/** Shows the page of the hash address (`#runs`, `#run-<id>`, `#agent-<id>-<span>`,
+/** Shows the page of the hash address (`#runs`, `#run-<id>`, `#orch-<id>`, `#agent-<id>-<span>`,
  * `#mr-<project>-<mr>`). */
 function App() {
   const [route, setRoute] = useState<Route>(() => parseRoute(window.location.hash));
@@ -31,6 +32,7 @@ function App() {
       <main className="content">
         {route.page === 'runs' && <RunsPage />}
         {route.page === 'run' && <RunPage key={route.traceId} traceId={route.traceId} />}
+        {route.page === 'orchestration' && <OrchestrationPage key={route.traceId} traceId={route.traceId} />}
         {route.page === 'agent' && (
           <AgentPage key={`${route.traceId}-${route.spanId}`} traceId={route.traceId} spanId={route.spanId} />
         )}
