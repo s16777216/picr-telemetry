@@ -206,6 +206,7 @@ function Player({ traceId, model }: { traceId: string; model: Orchestration }) {
 
 const EVENT_LABELS: Record<string, string> = {
   'picr.finding.dropped': '行號檢查',
+  'picr.finding.deduplicated': '去重',
   'picr.finding.verdict': '驗證',
   'picr.verify_agent.finding': '複核',
   'picr.discussion.judgment': '舊討論',
@@ -349,6 +350,8 @@ function Journey({ model, timeMs }: { model: Orchestration; timeMs: number }) {
           <JourneyRow
             key={row.key}
             row={row}
+            hasFocus={model.hasFocus}
+            hasDedup={model.hasDedup}
             seen={seen}
             checked={timeMs >= reviewEnd}
             isOpen={open.has(row.key)}
@@ -363,14 +366,17 @@ function Journey({ model, timeMs }: { model: Orchestration; timeMs: number }) {
 
 function JourneyRow(props: {
   row: FindingRow;
+  hasFocus: boolean;
+  hasDedup: boolean;
   seen: (event: EventView | null) => event is EventView;
   checked: boolean;
   isOpen: boolean;
   onToggle: () => void;
   timeMs: number;
 }) {
-  const { row, seen, checked, isOpen, onToggle } = props;
+  const { row, hasFocus, hasDedup, seen, checked, isOpen, onToggle } = props;
   const dropped = seen(row.dropped);
+  const merged = seen(row.dedup) && row.dedup.outcome === 'merged';
   const rejected = seen(row.verdict) && row.verdict.value === 'rejected';
   const reasons = [row.verdict, row.decision]
     .filter(seen)
@@ -378,12 +384,17 @@ function JourneyRow(props: {
   const detail = [row.summary, ...reasons].filter((part) => part !== '').join('\n\n');
   return (
     <>
-      <tr className={`orch-row ${dropped || rejected ? 'gone' : ''}`} onClick={onToggle}>
+      <tr className={`orch-row ${dropped || merged || rejected ? 'gone' : ''}`} onClick={onToggle}>
         <td className="mono nowrap" title={row.summary}>
           {baseName(row.file)}
           {row.line === null ? '' : `:${row.line}`}
         </td>
-        <td className="muted">未記錄</td>
+        <td className={hasFocus ? '' : 'muted'}>
+          {hasFocus ? row.focus : '未記錄'}
+          {row.groupFocuses.length > 0 && seen(row.dedup) && (
+            <small className="muted"> ＋{row.groupFocuses.join('、')}</small>
+          )}
+        </td>
         <td>
           {dropped ? (
             <>
@@ -393,7 +404,7 @@ function JourneyRow(props: {
             <span className="pill pill-ok">通過</span>
           ) : null}
         </td>
-        <td className="muted">未記錄</td>
+        {hasDedup ? <td>{seen(row.dedup) && <DedupCell event={row.dedup} />}</td> : <td className="muted">未記錄</td>}
         <td>
           {seen(row.verdict) && (
             <span
@@ -424,6 +435,18 @@ function JourneyRow(props: {
           <td colSpan={7}>{detail === '' ? '沒有更多說明。' : detail}</td>
         </tr>
       )}
+    </>
+  );
+}
+
+function DedupCell({ event }: { event: EventView }) {
+  const kind = event.outcome === 'kept' ? 'pill-ok' : event.outcome === 'merged' ? 'pill-bad' : 'pill-mid';
+  const label =
+    event.outcome === 'kept' && event.corroboration !== null ? `kept ×${event.corroboration}` : event.outcome;
+  return (
+    <>
+      <span className={`pill ${kind}`}>{label}</span>
+      {event.group !== null && <small className="muted"> 組 {event.group}</small>}
     </>
   );
 }

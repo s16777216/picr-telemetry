@@ -258,3 +258,78 @@ test('stateAt at time 0 and at the end, and going back removes the later events'
   assert.equal(earlier.events.length, 0);
   assert.ok(later.events[0]!.timeMs >= later.events.at(-1)!.timeMs);
 });
+
+const dedupEvent = (at: number, anchor: string, summary: string, attrs: Attrs) =>
+  event('picr.finding.deduplicated', at, {
+    'picr.anchor': anchor,
+    'picr.file': 'src/d.ts',
+    'picr.line': 5,
+    'picr.summary': summary,
+    ...attrs,
+  });
+
+const DEDUPED: Span[] = [
+  span('root', null, 'picr.review', 0, 100_000),
+  span('step', 'root', 'picr.step.deduplication', 10_000, 20_000, {}, [
+    dedupEvent(15_000, 'd:5', 'one', { 'picr.focus': 'logic', 'picr.dedup.outcome': 'merged', 'picr.dedup.group': 1 }),
+    dedupEvent(15_000, 'd:5', 'one', {
+      'picr.focus': 'security',
+      'picr.dedup.outcome': 'kept',
+      'picr.dedup.group': 1,
+      'picr.corroboration': 2,
+    }),
+    dedupEvent(15_000, 'd:9', 'two', { 'picr.focus': 'resources', 'picr.dedup.outcome': 'single' }),
+  ]),
+  span('verify', 'root', 'picr.step.verification', 20_000, 40_000, {}, [
+    event('picr.finding.verdict', 30_000, {
+      'picr.anchor': 'd:5',
+      'picr.file': 'src/d.ts',
+      'picr.summary': 'one',
+      'picr.verdict': 'confirmed',
+    }),
+  ]),
+];
+
+test('a deduplication event makes the row, and a later event joins the row that is not merged', () => {
+  const model = buildOrchestration(DEDUPED);
+  assert.equal(model.hasDedup, true);
+  assert.equal(model.hasFocus, true);
+  assert.equal(model.findings.length, 3);
+  const merged = model.findings.find((item) => item.dedup?.outcome === 'merged')!;
+  const kept = model.findings.find((item) => item.dedup?.outcome === 'kept')!;
+  assert.equal(merged.verdict, null);
+  assert.equal(kept.verdict!.value, 'confirmed');
+  assert.equal(kept.focus, 'security');
+  assert.equal(kept.dedup!.corroboration, 2);
+  assert.deepEqual(kept.groupFocuses, ['logic']);
+  assert.equal(merged.key === kept.key, false);
+});
+
+test('a single finding has its focus and no group', () => {
+  const single = buildOrchestration(DEDUPED).findings.find((item) => item.dedup?.outcome === 'single')!;
+  assert.equal(single.focus, 'resources');
+  assert.equal(single.dedup!.group, null);
+});
+
+test('a dropped finding keeps its review focus', () => {
+  const model = buildOrchestration([
+    span('root', null, 'picr.review', 0, 10_000, {}, [
+      event('picr.finding.dropped', 1_000, {
+        'picr.file': 'src/a.ts',
+        'picr.line': 144,
+        'picr.reason': 'file_not_changed',
+        'picr.focus': 'security',
+      }),
+    ]),
+  ]);
+  assert.equal(model.findings[0]!.focus, 'security');
+  assert.equal(model.hasFocus, true);
+  assert.equal(model.hasDedup, false);
+});
+
+test('an old run has no focus and no deduplication', () => {
+  const model = buildOrchestration(FINDINGS);
+  assert.equal(model.hasFocus, false);
+  assert.equal(model.hasDedup, false);
+  assert.ok(model.findings.every((item) => item.dedup === null && item.focus === ''));
+});

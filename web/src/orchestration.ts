@@ -42,6 +42,7 @@ export interface StepView {
 /** The events that the orchestration view lists and joins. */
 export const EVENT_NAMES = [
   'picr.finding.dropped',
+  'picr.finding.deduplicated',
   'picr.finding.verdict',
   'picr.verify_agent.finding',
   'picr.discussion.judgment',
@@ -60,6 +61,12 @@ export interface EventView {
   reason: string;
   confidence: string;
   relatesTo: string;
+  /** The review focus that proposed the finding, or an empty string. */
+  focus: string;
+  /** The outcome of the deduplication: single, kept, or merged. */
+  outcome: string;
+  group: number | null;
+  corroboration: number | null;
 }
 
 export interface FindingRow {
@@ -68,6 +75,11 @@ export interface FindingRow {
   line: number | null;
   summary: string;
   dropped: EventView | null;
+  dedup: EventView | null;
+  /** The review focus of the finding, or an empty string when it is not recorded. */
+  focus: string;
+  /** For a kept finding of a group: the other focuses of that group. */
+  groupFocuses: string[];
   verdict: EventView | null;
   decision: EventView | null;
   final: EventView | null;
@@ -81,6 +93,10 @@ export interface Orchestration {
   steps: StepView[];
   events: EventView[];
   findings: FindingRow[];
+  /** Any event of the run has a review focus. */
+  hasFocus: boolean;
+  /** The run has a deduplication event. */
+  hasDedup: boolean;
 }
 
 const str = (attrs: Attrs, key: string): string => (typeof attrs[key] === 'string' ? (attrs[key] as string) : '');
@@ -111,6 +127,7 @@ function toEvent(name: string, attrs: Attrs, timeMs: number): EventView {
     str(attrs, 'picr.verdict') ||
     str(attrs, 'picr.decision') ||
     str(attrs, 'picr.judgment') ||
+    str(attrs, 'picr.dedup.outcome') ||
     str(attrs, 'picr.severity') ||
     (dropped ? str(attrs, 'picr.reason') : '');
   return {
@@ -124,6 +141,10 @@ function toEvent(name: string, attrs: Attrs, timeMs: number): EventView {
     reason: dropped ? '' : str(attrs, 'picr.reason'),
     confidence: str(attrs, 'picr.confidence'),
     relatesTo: str(attrs, 'picr.relates_to'),
+    focus: str(attrs, 'picr.focus'),
+    outcome: str(attrs, 'picr.dedup.outcome'),
+    group: num(attrs, 'picr.dedup.group'),
+    corroboration: num(attrs, 'picr.corroboration'),
   };
 }
 
@@ -211,6 +232,8 @@ export function buildOrchestration(spans: readonly Span[]): Orchestration {
     steps,
     events,
     findings: buildFindingRows(events),
+    hasFocus: events.some((event) => event.focus !== ''),
+    hasDedup: events.some((event) => event.name === 'picr.finding.deduplicated'),
   };
 }
 
@@ -220,41 +243,70 @@ export function buildOrchestration(spans: readonly Span[]): Orchestration {
  * a row. A dropped finding has no anchor, so it makes a row of its own. */
 export function buildFindingRows(events: readonly EventView[]): FindingRow[] {
   const rows = new Map<string, FindingRow>();
-  const make = (key: string, event: EventView): FindingRow => {
+  const byBase = new Map<string, FindingRow[]>();
+  const make = (base: string, event: EventView): FindingRow => {
+    const list = byBase.get(base) ?? [];
     const row: FindingRow = {
-      key,
+      key: list.length === 0 ? base : `${base}|${list.length + 1}`,
       file: event.file,
       line: event.line,
       summary: event.summary,
       dropped: null,
+      dedup: null,
+      focus: '',
+      groupFocuses: [],
       verdict: null,
       decision: null,
       final: null,
     };
-    rows.set(key, row);
+    list.push(row);
+    byBase.set(base, list);
+    rows.set(row.key, row);
     return row;
   };
+  // A merged finding has no later event, so a later event joins a row that is not merged.
+  const open = (base: string): FindingRow | undefined =>
+    byBase.get(base)?.find((candidate) => candidate.dedup?.outcome !== 'merged');
   for (const event of events) {
     if (event.name === 'picr.finding.dropped') {
-      make(`drop|${event.file}|${event.line}|${event.timeMs}`, event).dropped = event;
+      const row = make(`drop|${event.file}|${event.line}|${event.timeMs}`, event);
+      row.dropped = event;
+      row.focus = event.focus;
+      continue;
+    }
+    const base = `${event.anchor}|${event.summary}`;
+    if (event.name === 'picr.finding.deduplicated') {
+      const row = make(base, event);
+      row.dedup = event;
+      row.focus = event.focus;
       continue;
     }
     if (!['picr.finding.verdict', 'picr.verify_agent.finding', 'picr.finding'].includes(event.name)) continue;
-    let row = rows.get(`${event.anchor}|${event.summary}`);
+    let row = open(base);
     if (row === undefined && event.name === 'picr.finding.verdict') {
-      row = make(`${event.anchor}|${event.summary}`, event);
+      row = make(base, event);
     } else if (row === undefined) {
-      const sameAnchor = [...rows.values()].filter((candidate) => candidate.key.startsWith(`${event.anchor}|`));
-      row =
-        sameAnchor.length === 1 && event.anchor !== ''
-          ? sameAnchor[0]
-          : make(`${event.anchor}|${event.summary}`, event);
+      const sameAnchor = [...rows.values()].filter(
+        (candidate) => candidate.key.startsWith(`${event.anchor}|`) && candidate.dedup?.outcome !== 'merged',
+      );
+      row = sameAnchor.length === 1 && event.anchor !== '' ? sameAnchor[0] : make(base, event);
     }
     if (event.name === 'picr.finding.verdict') row!.verdict = event;
     else if (event.name === 'picr.verify_agent.finding') row!.decision = event;
     else row!.final = event;
+    if (row!.focus === '') row!.focus = event.focus;
   }
-  return [...rows.values()].sort((a, b) => a.file.localeCompare(b.file) || (a.line ?? 0) - (b.line ?? 0));
+  const all = [...rows.values()];
+  for (const row of all) {
+    const dedup = row.dedup;
+    if (dedup === null || dedup.outcome !== 'kept' || dedup.group === null) continue;
+    const others = all
+      .filter((other) => other !== row && other.dedup?.group === dedup.group && other.file === row.file)
+      .map((other) => other.focus)
+      .filter((focus) => focus !== '' && focus !== row.focus);
+    row.groupFocuses = [...new Set(others)];
+  }
+  return all.sort((a, b) => a.file.localeCompare(b.file) || (a.line ?? 0) - (b.line ?? 0));
 }
 
 export interface StateAt {
