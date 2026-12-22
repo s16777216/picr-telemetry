@@ -231,3 +231,21 @@ test('a long prompt goes to the text store', () => {
   store(db, traceRequest([agentRun]));
   assert.equal(count(db, 'texts', traceId), 1);
 });
+
+test('a run keeps the first tool version, and a later request with no version does not erase it', () => {
+  const db = openDatabase(':memory:');
+  const { traceId, root, others } = reviewTrace();
+  store(db, traceRequest(others, '0.5.2'));
+  assert.equal(run(db, traceId).tool_version, '0.5.2');
+  store(db, traceRequest([root], null));
+  assert.equal(run(db, traceId).tool_version, '0.5.2');
+  store(db, traceRequest([root], '0.9.9'));
+  assert.equal(run(db, traceId).tool_version, '0.5.2');
+});
+
+test('a request with no tool version leaves the run with null', () => {
+  const db = openDatabase(':memory:');
+  const { traceId, root, others } = reviewTrace();
+  store(db, traceRequest([...others, root], null));
+  assert.equal(run(db, traceId).tool_version, null);
+});

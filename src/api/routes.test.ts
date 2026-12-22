@@ -299,3 +299,29 @@ test('GET /api/outcomes gives no tracks for another merge request, and 400 witho
   assert.deepEqual(other.tracks, []);
   assert.equal((await api(db).inject({ method: 'GET', url: '/api/outcomes?project=10' })).statusCode, 400);
 });
+
+test('a run gives toolVersion, in the list and alone, and null when it has none', async () => {
+  const db = openDatabase(':memory:');
+  const withVersion = reviewTrace();
+  storeSpans(
+    db,
+    parseTraceRequest(JSON.parse(JSON.stringify(traceRequest([...withVersion.others, withVersion.root], '0.5.2')))),
+    Date.now(),
+  );
+  const without = reviewTrace();
+  storeSpans(
+    db,
+    parseTraceRequest(JSON.parse(JSON.stringify(traceRequest([...without.others, without.root], null)))),
+    Date.now(),
+  );
+  const app = api(db);
+  const one = (await app.inject({ method: 'GET', url: `/api/runs/${withVersion.traceId}` })).json() as {
+    toolVersion: string | null;
+  };
+  assert.equal(one.toolVersion, '0.5.2');
+  const list = (await app.inject({ method: 'GET', url: '/api/runs' })).json() as {
+    runs: { traceId: string; toolVersion: string | null }[];
+  };
+  assert.equal(list.runs.find((item) => item.traceId === without.traceId)!.toolVersion, null);
+  assert.equal(list.runs.find((item) => item.traceId === withVersion.traceId)!.toolVersion, '0.5.2');
+});

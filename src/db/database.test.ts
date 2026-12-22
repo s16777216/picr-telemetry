@@ -71,7 +71,10 @@ test('a version 1 database moves to version 2 and keeps its runs', () => {
     old.prepare("INSERT INTO ignored_traces (trace_id, ignored_at) VALUES ('t2', 1)").run();
     old.close();
     const db = openDatabase(path);
-    assert.equal((db.prepare('SELECT version FROM schema_version').get() as { version: number }).version, 2);
+    assert.equal(
+      (db.prepare('SELECT version FROM schema_version').get() as { version: number }).version,
+      MIGRATIONS.length,
+    );
     assert.equal((db.prepare('SELECT COUNT(*) AS n FROM runs').get() as { n: number }).n, 1);
     const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map(
       (row) => row.name,
@@ -79,6 +82,29 @@ test('a version 1 database moves to version 2 and keeps its runs', () => {
     assert.ok(tables.includes('publish_runs'));
     assert.ok(tables.includes('publish_writes'));
     assert.ok(!tables.includes('ignored_traces'));
+    db.close();
+  });
+});
+
+test('a version 2 database gets the column tool_version, empty for its old runs', () => {
+  withDatabaseFile((path) => {
+    mkdirFor(path);
+    const old = new Database(path);
+    old.exec(MIGRATIONS[0]!);
+    old.exec(MIGRATIONS[1]!);
+    old.exec('CREATE TABLE schema_version (version INTEGER NOT NULL); INSERT INTO schema_version VALUES (2);');
+    old.prepare("INSERT INTO runs (trace_id, state, last_seen_at) VALUES ('t1', 'done', 1)").run();
+    old.close();
+    const db = openDatabase(path);
+    assert.equal(
+      (db.prepare('SELECT version FROM schema_version').get() as { version: number }).version,
+      MIGRATIONS.length,
+    );
+    assert.equal(
+      (db.prepare("SELECT tool_version FROM runs WHERE trace_id = 't1'").get() as { tool_version: unknown })
+        .tool_version,
+      null,
+    );
     db.close();
   });
 });

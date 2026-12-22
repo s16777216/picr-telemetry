@@ -69,13 +69,16 @@ export function otlpSpan(span: FixtureSpan): Record<string, unknown> {
   };
 }
 
-/** A whole trace request with the resource of pi-code-review. */
-export function traceRequest(spans: FixtureSpan[]): Record<string, unknown> {
+/** A whole trace request with the resource of pi-code-review. `version` is `service.version`; `null` leaves it out. */
+export function traceRequest(spans: FixtureSpan[], version: string | null = '0.2.0'): Record<string, unknown> {
   return {
     resourceSpans: [
       {
         resource: {
-          attributes: keyValues({ 'service.name': 'pi-code-review', 'service.version': '0.2.0' }),
+          attributes: keyValues({
+            'service.name': 'pi-code-review',
+            ...(version === null ? {} : { 'service.version': version }),
+          }),
           droppedAttributesCount: 0,
         },
         scopeSpans: [

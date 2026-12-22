@@ -99,6 +99,10 @@ export const MIGRATIONS: readonly string[] = [
 
   DROP TABLE ignored_traces;
   `,
+  // The version of pi-code-review that made the run (`record-tool-version`). An old run has none.
+  `
+  ALTER TABLE runs ADD COLUMN tool_version TEXT;
+  `,
 ];
 
 /** Opens the database at `path` (or `:memory:`), creates its folder, sets WAL
