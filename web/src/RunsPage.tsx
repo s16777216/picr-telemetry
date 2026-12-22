@@ -139,6 +139,7 @@ export function RunsPage() {
               <th>專案</th>
               <th>MR</th>
               <th>模型</th>
+              <th>版本</th>
               <th className="num">Findings</th>
               <th className="num">Input tokens</th>
               <th className="num">Output tokens</th>
@@ -173,6 +174,7 @@ export function RunsPage() {
                   )}
                 </td>
                 <td className="model">{run.model ?? '–'}</td>
+                <td className="mono">{run.toolVersion ?? '–'}</td>
                 <td className="num">{run.findings ?? '–'}</td>
                 <td className="num">{run.inputTokens.toLocaleString('en-US')}</td>
                 <td className="num">{run.outputTokens.toLocaleString('en-US')}</td>

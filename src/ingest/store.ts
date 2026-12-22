@@ -81,9 +81,10 @@ export function storeSpans(db: Db, spans: readonly ParsedSpan[], now: number): v
   // marked as stale shows that the run is alive, so the run is `running` again
   // until its root arrives.
   const touchRun = db.prepare(`
-    INSERT INTO runs (trace_id, state, started_at, last_seen_at) VALUES (@traceId, 'running', @startMs, @now)
+    INSERT INTO runs (trace_id, state, started_at, last_seen_at, tool_version) VALUES (@traceId, 'running', @startMs, @now, @toolVersion)
     ON CONFLICT (trace_id) DO UPDATE SET
       last_seen_at = @now,
+      tool_version = COALESCE(tool_version, @toolVersion),
       started_at = CASE WHEN ended_at IS NULL THEN MIN(COALESCE(started_at, @startMs), @startMs) ELSE started_at END,
       state = CASE WHEN ended_at IS NULL THEN 'running' ELSE state END`);
   const addUsage = db.prepare(`
@@ -137,7 +138,12 @@ export function storeSpans(db: Db, spans: readonly ParsedSpan[], now: number): v
         }
         continue;
       }
-      touchRun.run({ traceId, startMs: Math.min(...group.map((span) => nanosToMs(span.startNs))), now });
+      touchRun.run({
+        traceId,
+        startMs: Math.min(...group.map((span) => nanosToMs(span.startNs))),
+        now,
+        toolVersion: group.find((span) => span.toolVersion !== null)?.toolVersion ?? null,
+      });
 
       for (const span of group) {
         const old = oldSpan.get(traceId, span.spanId) as { name: string; attrs: string } | undefined;

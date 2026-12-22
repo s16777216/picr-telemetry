@@ -29,6 +29,8 @@ export interface ParsedSpan {
   attrs: Attrs;
   events: ParsedEvent[];
   links: ParsedLink[];
+  /** `service.version` of the resource that sent the span, or `null`. */
+  toolVersion: string | null;
 }
 
 /** The request does not have the shape of an OTLP trace request. */
@@ -86,7 +88,19 @@ function statusOf(value: unknown): { status: SpanStatus; message: string | null 
   return { status, message: typeof value.message === 'string' && value.message !== '' ? value.message : null };
 }
 
-function convertSpan(value: unknown, where: string): ParsedSpan {
+/** The string value of `service.version` in a resource, or `null`. A resource that has the wrong shape gives `null`. */
+function resourceVersion(resource: unknown): string | null {
+  if (!isObject(resource) || !Array.isArray(resource.attributes)) return null;
+  for (const item of resource.attributes) {
+    if (isObject(item) && item.key === 'service.version' && isObject(item.value)) {
+      const text = item.value.stringValue;
+      return typeof text === 'string' && text !== '' ? text : null;
+    }
+  }
+  return null;
+}
+
+function convertSpan(value: unknown, where: string): Omit<ParsedSpan, 'toolVersion'> {
   if (!isObject(value)) throw new ParseError(`${where} is not an object.`);
   const { traceId, spanId, parentSpanId, name } = value;
   if (typeof traceId !== 'string' || !TRACE_ID.test(traceId)) throw new ParseError(`${where} has no valid "traceId".`);
@@ -137,10 +151,11 @@ export function parseTraceRequest(body: unknown): ParsedSpan[] {
   const spans: ParsedSpan[] = [];
   body.resourceSpans.forEach((resource, r) => {
     if (!isObject(resource)) throw new ParseError(`resourceSpans[${r}] is not an object.`);
+    const toolVersion = resourceVersion(resource.resource);
     list(resource.scopeSpans, `resourceSpans[${r}].scopeSpans`).forEach((scope, s) => {
       if (!isObject(scope)) throw new ParseError(`resourceSpans[${r}].scopeSpans[${s}] is not an object.`);
       list(scope.spans, `resourceSpans[${r}].scopeSpans[${s}].spans`).forEach((span, i) => {
-        spans.push(convertSpan(span, `resourceSpans[${r}].scopeSpans[${s}].spans[${i}]`));
+        spans.push({ ...convertSpan(span, `resourceSpans[${r}].scopeSpans[${s}].spans[${i}]`), toolVersion });
       });
     });
   });

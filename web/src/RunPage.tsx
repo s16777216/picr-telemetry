@@ -61,6 +61,7 @@ function RunSummary({ run, spans }: { run: Run; spans: Span[] }) {
   const items: [string, string][] = [
     ['專案 / MR', `${run.projectId ?? '–'} / ${run.mrIid === null ? '–' : `!${run.mrIid}`}`],
     ['模型', run.model ?? '–'],
+    ['版本', run.toolVersion ?? '–'],
     ['耗時', formatDuration(run.durationMs)],
     ['Findings', run.findings === null ? '–' : String(run.findings)],
     ['Tokens（in / out）', `${run.inputTokens.toLocaleString('en-US')} / ${run.outputTokens.toLocaleString('en-US')}`],

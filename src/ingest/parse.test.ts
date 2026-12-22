@@ -110,3 +110,13 @@ test('a wrong shape gives a ParseError', () => {
   );
   assert.deepEqual(parseTraceRequest({ resourceSpans: [] }), []);
 });
+
+test('the tool version comes from service.version of the resource, and only as a string', () => {
+  const { root } = reviewTrace();
+  assert.equal(parseTraceRequest(traceRequest([root], '0.5.2'))[0]!.toolVersion, '0.5.2');
+  assert.equal(parseTraceRequest(traceRequest([root], null))[0]!.toolVersion, null);
+  const wrong = traceRequest([root]) as { resourceSpans: { resource: { attributes: unknown[] } }[] };
+  wrong.resourceSpans[0]!.resource.attributes = [{ key: 'service.version', value: { intValue: '5' } }];
+  assert.equal(parseTraceRequest(wrong)[0]!.toolVersion, null);
+  assert.equal(parseTraceRequest({ resourceSpans: [{ scopeSpans: [] }] }).length, 0);
+});

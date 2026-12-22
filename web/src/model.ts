@@ -17,6 +17,7 @@ export interface Run {
   mrIid: string | null;
   headSha: string | null;
   model: string | null;
+  toolVersion: string | null;
   startedAt: number | null;
   endedAt: number | null;
   durationMs: number | null;

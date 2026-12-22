@@ -67,7 +67,8 @@ export function OrchestrationPage({ traceId }: { traceId: string }) {
         review {run.mrIid === null ? '' : `!${run.mrIid}`} 的編排
         <span className="muted small">
           {' '}
-          {run.model ?? ''}・{formatDuration(run.durationMs)}
+          {run.model ?? ''}・{run.toolVersion === null ? '' : `${run.toolVersion}・`}
+          {formatDuration(run.durationMs)}
         </span>
       </h1>
       {model.agents.length === 0 ? (

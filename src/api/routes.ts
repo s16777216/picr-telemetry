@@ -16,6 +16,7 @@ interface RunRow {
   mr_iid: string | null;
   head_sha: string | null;
   model: string | null;
+  tool_version: string | null;
   started_at: number | null;
   ended_at: number | null;
   findings: number | null;
@@ -33,6 +34,7 @@ export interface RunView {
   mrIid: string | null;
   headSha: string | null;
   model: string | null;
+  toolVersion: string | null;
   startedAt: number | null;
   endedAt: number | null;
   durationMs: number | null;
@@ -51,6 +53,7 @@ function toView(row: RunRow): RunView {
     mrIid: row.mr_iid,
     headSha: row.head_sha,
     model: row.model,
+    toolVersion: row.tool_version,
     startedAt: row.started_at,
     endedAt: row.ended_at,
     durationMs: row.started_at !== null && row.ended_at !== null ? row.ended_at - row.started_at : null,
